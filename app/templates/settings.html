@@ -1,18 +1,65 @@
 {% extends "base.html" %}
 {% block title %}设置 - {{ app_name }}{% endblock %}
-{% block crumb %}设置与通知{% endblock %}
+{% block crumb %}设置{% endblock %}
 {% block content %}
-<div class="panel">
-  <h2>⚙️ 基本设置</h2>
-  <form method="post">
+<div class="segmented" data-group="set">
+  <button class="active" data-target="pane-basic">基本</button>
+  <button data-target="pane-brand">品牌与账户</button>
+  <button data-target="pane-sec">安全</button>
+  <button data-target="pane-notify">通知</button>
+  <button data-target="pane-logs">日志</button>
+</div>
+
+<form method="post" enctype="multipart/form-data">
+<div class="seg-pane active" id="pane-basic" data-pane-group="set">
+  <div class="panel">
+    <h2>⚙️ 基本设置</h2>
     <div class="form-grid">
       <div class="field"><label>应用名称</label><input name="app_name" value="{{ app_name }}"></div>
       <div class="field"><label>提醒天数（逗号分隔）</label><input name="remind_days" value="{{ remind_days }}" placeholder="30,7,1,0,-1,-7"><div class="hint">0=当天，-1=逾期1天</div></div>
       <div class="field"><label>每日检查时间</label><input name="remind_time" type="time" value="{{ remind_time }}"></div>
       <div class="field"><label>汇总提醒</label><label class="switch"><input type="checkbox" name="digest_enabled" {{ 'checked' if digest }}> 开启每日到期汇总</label></div>
     </div>
+  </div>
+</div>
 
-    <h2 style="margin-top:26px">🔔 通知渠道</h2>
+<div class="seg-pane" id="pane-brand" data-pane-group="set">
+  <div class="panel">
+    <h2>🖼️ 品牌图标</h2>
+    <div class="row-flex" style="align-items:flex-start;gap:20px">
+      <div style="text-align:center">
+        <img src="{{ url_for('main.branding_logo') }}" alt="logo" style="width:72px;height:72px;border-radius:16px;border:1px solid var(--line);object-fit:contain;background:#fff">
+        <div class="hint">当前图标</div>
+      </div>
+      <div style="flex:1;min-width:200px">
+        <div class="field"><label>上传 LOGO（png/jpg/svg/webp，建议正方形）</label><input type="file" name="logo_file" accept=".png,.jpg,.jpeg,.gif,.svg,.webp"></div>
+        <div class="hint" style="margin-top:8px">同时用于登录页、侧边栏和浏览器标签图标。</div>
+        {% if has_logo %}<label class="switch" style="margin-top:10px"><input type="checkbox" name="remove_logo"> 恢复默认图标</label>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>🏦 账户 / 银行预设</h2>
+    <div class="field"><label>每行一个账户名（新增理财时可下拉选择，保持统一）</label>
+      <textarea name="accounts_preset" placeholder="例如：&#10;工商银行&#10;建设银行&#10;招商银行" style="min-height:120px">{{ accounts_preset }}</textarea>
+    </div>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-sec" data-pane-group="set">
+  <div class="panel">
+    <h2>🔐 安全策略</h2>
+    <div class="form-grid">
+      <div class="field"><label>登录失败锁定阈值（次/15分钟）</label><input name="login_max_fail" type="number" min="3" max="20" value="{{ login_max_fail }}"></div>
+      <div class="field"><label>会话空闲超时（分钟）</label><input name="session_timeout_min" type="number" min="10" max="1440" value="{{ session_timeout_min }}"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">💾 保存设置</button></div>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-notify" data-pane-group="set">
+  <div class="panel">
+    <h2>🔔 通知渠道</h2>
     <div class="set-grid">
       {% for ch, c in cfg.items() %}
       <div class="set-box">
@@ -38,53 +85,61 @@
       {% endfor %}
     </div>
     <div class="form-actions"><button class="btn btn-primary" type="submit">💾 保存设置</button></div>
-  </form>
+  </div>
+  <div class="panel">
+    <h2>🧪 测试通知</h2>
+    <div class="row-flex">
+      <button class="btn" formaction="{{ url_for('main.notify_test') }}" formmethod="post" formnovalidate>发送测试消息到全部启用渠道</button>
+      <button class="btn btn-primary" formaction="{{ url_for('main.notify_check_now') }}" formmethod="post" formnovalidate>立即检查到期并推送</button>
+    </div>
+  </div>
 </div>
 
+<div class="seg-pane" id="pane-logs" data-pane-group="set">
+  <div class="panel">
+    <h2>📜 推送日志 <button class="btn btn-sm btn-danger" formaction="{{ url_for('main.logs_clear') }}" formmethod="post" formnovalidate>清空</button></h2>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>时间</th><th>渠道</th><th>状态</th><th>内容</th></tr></thead>
+      <tbody>
+      {% for l in logs %}
+        <tr><td>{{ l.sent_at }}</td><td>{{ l.channel }}</td><td><span class="badge {{ 'b-green' if l.status=='成功' else 'b-red' }}">{{ l.status[:10] }}</span></td><td title="{{ l.message }}">{{ (l.message or '')[:40] }}</td></tr>
+      {% else %}<tr><td colspan="4" class="empty">暂无推送记录</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  <div class="panel">
+    <h2>🕘 操作历史</h2>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>时间</th><th>用户</th><th>操作</th><th>详情</th></tr></thead>
+      <tbody>
+      {% for o in op_logs %}
+        <tr><td>{{ o.created_at }}</td><td>{{ o.username }}</td><td>{{ o.action }}</td><td>{{ (o.detail or '')[:40] }}</td></tr>
+      {% else %}<tr><td colspan="4" class="empty">暂无操作记录</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="panel" style="position:sticky;bottom:0;background:rgba(255,255,255,.86);backdrop-filter:blur(20px);z-index:5">
+  <div class="row-flex" style="justify-content:space-between">
+    <span class="hint">修改后点击右侧保存</span>
+    <button class="btn btn-primary" type="submit">💾 保存设置</button>
+  </div>
+</div>
+</form>
+
 <div class="panel">
-  <h2>🔐 账号安全</h2>
+  <h2>👤 账号安全</h2>
   <div class="row-flex" style="margin-bottom:12px">
     {% for u in users %}<span class="chip">👤 {{ u.username }} · 最近登录 {{ u.last_login or '从未' }}</span>{% endfor %}
   </div>
   <form method="post" action="{{ url_for('auth.change_password') }}" class="pwd-form">
     <div class="form-grid">
       <div class="field"><label>原密码</label><input name="old_password" type="password" required></div>
-      <div class="field"><label>新密码（至少6位）</label><input name="new_password" type="password" required></div>
+      <div class="field"><label>新密码（≥8位，含字母和数字）</label><input name="new_password" type="password" required></div>
       <div class="field"><label>确认新密码</label><input name="confirm_password" type="password" required></div>
     </div>
     <div class="form-actions"><button class="btn btn-primary" type="submit">修改密码</button></div>
   </form>
-</div>
-
-<div class="panel">
-  <h2>🧪 测试通知</h2>
-  <div class="row-flex">
-    <form method="post" action="{{ url_for('main.notify_test') }}" style="display:inline"><button class="btn">发送测试消息到全部启用渠道</button></form>
-    <form method="post" action="{{ url_for('main.notify_check_now') }}" style="display:inline"><button class="btn btn-primary">立即检查到期并推送</button></form>
-  </div>
-</div>
-
-<div class="panel">
-  <h2>📜 推送日志 <form method="post" action="{{ url_for('main.logs_clear') }}" style="display:inline"><button class="btn btn-sm btn-danger">清空</button></form></h2>
-  <div class="tbl-wrap"><table>
-    <thead><tr><th>时间</th><th>渠道</th><th>状态</th><th>内容</th></tr></thead>
-    <tbody>
-    {% for l in logs %}
-      <tr><td>{{ l.sent_at }}</td><td>{{ l.channel }}</td><td><span class="badge {{ 'b-green' if l.status=='成功' else 'b-red' }}">{{ l.status[:10] }}</span></td><td title="{{ l.message }}">{{ (l.message or '')[:50] }}</td></tr>
-    {% else %}<tr><td colspan="4" class="empty">暂无推送记录</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
-</div>
-
-<div class="panel">
-  <h2>🕘 操作历史</h2>
-  <div class="tbl-wrap"><table>
-    <thead><tr><th>时间</th><th>用户</th><th>操作</th><th>详情</th></tr></thead>
-    <tbody>
-    {% for o in op_logs %}
-      <tr><td>{{ o.created_at }}</td><td>{{ o.username }}</td><td>{{ o.action }}</td><td>{{ (o.detail or '')[:50] }}</td></tr>
-    {% else %}<tr><td colspan="4" class="empty">暂无操作记录</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
 </div>
 {% endblock %}

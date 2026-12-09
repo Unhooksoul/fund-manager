@@ -1,28 +1,44 @@
 {% extends "base.html" %}
-{% block title %}{{ '编辑' if row else '新增' }}存款 - {{ app_name }}{% endblock %}
-{% block crumb %}{{ '编辑' if row else '新增' }}存款{% endblock %}
+{% block title %}{{ '编辑' if row else '新增' }}存款理财 - {{ app_name }}{% endblock %}
+{% block crumb %}{{ '编辑' if row else '新增' }}存款理财{% endblock %}
 {% block content %}
 <div class="panel narrow">
-  <h2>{{ '编辑存款记录 #' ~ row.id if row else '新增存款记录' }}</h2>
+  <h2>{{ '编辑理财记录 #' ~ row.id if row else '新增理财记录' }}</h2>
   <form method="post">
     <div class="form-grid">
-      <div class="field"><label>账户 / 银行</label><input name="account" value="{{ row.account if row else '' }}" placeholder="如 账户A" list="accountList"></div>
+      <div class="field"><label>账户 / 银行</label>
+        {% if accounts %}
+        <input name="account" list="accountList" value="{{ row.account if row else '' }}" placeholder="选择或输入账户">
+        <datalist id="accountList">{% for a in accounts %}<option value="{{ a }}">{% endfor %}</datalist>
+        {% else %}
+        <input name="account" value="{{ row.account if row else '' }}" placeholder="如 账户A">
+        {% endif %}
+      </div>
       <div class="field"><label>产品名</label><input name="product" value="{{ row.product if row else '' }}" placeholder="如 整存整取（安逸存）"></div>
       <div class="field"><label>本金（¥）</label><input name="principal" type="number" step="0.01" value="{{ row.principal if row else 0 }}"></div>
       <div class="field"><label>年利率（%）</label><input name="rate" type="number" step="0.0001" value="{{ row.rate if row else 0 }}" placeholder="如 2.85"></div>
-      <div class="field"><label>期限（天）</label><input name="term_days" type="number" step="1" value="{{ row.term_days if row else 0 }}" placeholder="如 1095"></div>
-      <div class="field"><label>到期利息（¥）</label><input name="interest" type="number" step="0.01" value="{{ row.interest if row else '' }}" placeholder="留空则按利率自动计算"></div>
+      <div class="field"><label>期限</label>
+        <div class="row-flex" style="gap:6px">
+          <input name="term_value" type="number" step="0.01" value="{{ term_value }}" placeholder="数量" style="flex:1">
+          <select name="term_unit" style="width:82px">
+            <option value="day" {{ 'selected' if term_unit=='day' }}>天</option>
+            <option value="month" {{ 'selected' if term_unit=='month' }}>月</option>
+            <option value="year" {{ 'selected' if term_unit=='year' }}>年</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>到期利息（¥）</label><input name="interest" type="number" step="0.01" value="{{ row.interest if row else '' }}" placeholder="留空按利率自动计算"></div>
       <div class="field"><label>本息合计（¥）</label><input name="total" type="number" step="0.01" value="{{ row.total if row else '' }}" placeholder="留空则 本金+利息"></div>
       <div class="field"><label>起息日</label><input name="start_date" type="date" value="{{ row.start_date if row else '' }}"></div>
-      <div class="field"><label>到期日</label><input name="maturity_date" type="date" value="{{ row.maturity_date if row else '' }}"></div>
+      <div class="field"><label>到期日</label><input name="maturity_date" type="date" value="{{ row.maturity_date if row else '' }}"><div class="hint">留空时按起息日+期限自动推算</div></div>
       <div class="field"><label>分类</label><input name="category" value="{{ row.category if row else '存款' }}"></div>
     </div>
     <div class="field" style="margin-top:16px"><label>备注</label><textarea name="note" placeholder="卡号、渠道等备注">{{ row.note if row else '' }}</textarea></div>
     <div class="form-actions">
-      <button class="btn btn-primary" type="submit">💾 保存</button>
+      <button class="btn btn-primary" type="submit">保存</button>
       <a href="{{ url_for('main.deposits') }}" class="btn">取消</a>
     </div>
   </form>
-  <div class="hint" style="margin-top:14px">计算规则：利息 = 本金 × 年利率% × 期限天数 ÷ 365；本息 = 本金 + 利息；剩余天数 = 到期日 − 今天。</div>
+  <div class="hint" style="margin-top:14px">计算规则：利息 = 本金 × 年利率% × 期限天数 ÷ 365（月按 30.4 天、年按 365 天换算）；本息 = 本金 + 利息。</div>
 </div>
 {% endblock %}

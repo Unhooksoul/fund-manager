@@ -1,36 +1,75 @@
 {% extends "base.html" %}
 {% block title %}账户统计 - {{ app_name }}{% endblock %}
-{% block crumb %}账户分类统计{% endblock %}
+{% block crumb %}账户统计与评估{% endblock %}
 {% block content %}
-<div class="cards">
+<div class="cards compact">
   <div class="card"><div class="label">账户数</div><div class="value">{{ groups|length }}</div></div>
-  <div class="card green"><div class="label">资产合计</div><div class="value">¥{{ (groups|sum(attribute='total'))|money }}</div></div>
-  <div class="card amber"><div class="label">利息合计</div><div class="value">¥{{ (groups|sum(attribute='interest'))|money }}</div></div>
+  <div class="card green"><div class="label">资产合计</div><div class="value">¥{{ summary.total_assets|money }}</div></div>
+  <div class="card amber"><div class="label">利息合计</div><div class="value">¥{{ summary.total_interest|money }}</div></div>
+  <div class="card"><div class="label">预计年度收益</div><div class="value">¥{{ projected_income|money }}</div></div>
 </div>
 
-<div class="chart-grid">
-  <div class="panel chart-panel"><h2>🥧 账户资产占比</h2>{{ pie|safe }}</div>
-  <div class="panel chart-panel"><h2>📊 各账户资产总额</h2>{{ bar|safe }}</div>
+<div class="segmented" data-group="acc">
+  <button class="active" data-target="pane-charts">图表</button>
+  <button data-target="pane-acctable">账户明细</button>
+  <button data-target="pane-prodtable">产品明细</button>
+  <button data-target="pane-eval2">评估</button>
 </div>
-<div class="panel"><h2>💹 各账户到期利息</h2>{{ interest_bar|safe }}</div>
 
-<div class="panel">
-  <h2>🏦 账户明细 <span class="hint">点击表头排序</span></h2>
-  <div class="tbl-wrap"><table class="sortable">
-    <thead><tr><th>账户</th><th class="num">笔数</th><th class="num">本金(¥)</th><th class="num">利息(¥)</th><th class="num">本息合计(¥)</th><th class="num">占比</th><th class="num">90天内到期</th></tr></thead>
-    <tbody>
-    {% for g in groups %}
-      <tr>
-        <td><strong>{{ g.account }}</strong></td>
-        <td class="num" data-val="{{ g.count }}">{{ g.count }}</td>
-        <td class="num" data-val="{{ g.principal }}">{{ g.principal|money }}</td>
-        <td class="num" data-val="{{ g.interest }}">{{ g.interest|money }}</td>
-        <td class="num" data-val="{{ g.total }}"><strong>{{ g.total|money }}</strong></td>
-        <td class="num" data-val="{{ g.share }}"><div class="progress"><span style="width:{{ g.share if g.share<100 else 100 }}%"></span></div>{{ g.share }}%</td>
-        <td class="num" data-val="{{ g.expiring }}">{{ g.expiring }}</td>
-      </tr>
-    {% else %}<tr><td colspan="7" class="empty">暂无数据</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
+<div class="seg-pane active" id="pane-charts" data-pane-group="acc">
+  <div class="chart-grid">
+    <div class="panel chart-panel"><h2>🥧 账户资产占比</h2>{{ pie|safe }}</div>
+    <div class="panel chart-panel"><h2>🧩 资产结构（按产品）</h2>{{ product_pie|safe }}</div>
+  </div>
+  <div class="chart-grid">
+    <div class="panel chart-panel"><h2>📊 各账户资产总额</h2>{{ bar|safe }}</div>
+    <div class="panel chart-panel"><h2>💹 各账户到期利息</h2>{{ interest_bar|safe }}</div>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-acctable" data-pane-group="acc">
+  <div class="panel">
+    <h2>🏦 账户明细 <span class="hint">点击表头排序</span></h2>
+    <div class="tbl-wrap"><table class="sortable">
+      <thead><tr><th>账户</th><th class="num">笔数</th><th class="num">本金(¥)</th><th class="num">利息(¥)</th><th class="num">本息合计(¥)</th><th class="num">占比</th><th class="num">90天内到期</th></tr></thead>
+      <tbody>
+      {% for g in groups %}
+        <tr>
+          <td data-label="账户"><strong>{{ g.account }}</strong></td>
+          <td class="num" data-label="笔数" data-val="{{ g.count }}">{{ g.count }}</td>
+          <td class="num" data-label="本金" data-val="{{ g.principal }}">{{ g.principal|money }}</td>
+          <td class="num" data-label="利息" data-val="{{ g.interest }}">{{ g.interest|money }}</td>
+          <td class="num" data-label="本息" data-val="{{ g.total }}"><strong>{{ g.total|money }}</strong></td>
+          <td class="num" data-label="占比" data-val="{{ g.share }}"><div class="progress"><span style="width:{{ g.share if g.share<100 else 100 }}%"></span></div>{{ g.share }}%</td>
+          <td class="num" data-label="90天内到期" data-val="{{ g.expiring }}">{{ g.expiring }}</td>
+        </tr>
+      {% else %}<tr><td colspan="7" class="empty">暂无数据</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-prodtable" data-pane-group="acc">
+  <div class="panel">
+    <h2>🧩 产品明细</h2>
+    <div class="tbl-wrap"><table class="sortable">
+      <thead><tr><th>产品</th><th class="num">笔数</th><th class="num">本金(¥)</th><th class="num">本息合计(¥)</th><th class="num">占比</th></tr></thead>
+      <tbody>
+      {% for p in products %}
+        <tr><td data-label="产品">{{ p.name }}</td><td class="num" data-label="笔数" data-val="{{ p.count }}">{{ p.count }}</td><td class="num" data-label="本金" data-val="{{ p.principal }}">{{ p.principal|money }}</td><td class="num" data-label="本息" data-val="{{ p.total }}">{{ p.total|money }}</td><td class="num" data-label="占比" data-val="{{ p.share }}">{{ p.share }}%</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">暂无数据</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-eval2" data-pane-group="acc">
+  <div class="cards">
+    <div class="card"><div class="label">加权平均利率</div><div class="value">{{ summary.weighted_rate }}%</div></div>
+    <div class="card {{ 'red' if risk.level=='偏高' else ('amber' if risk.level=='中等' else 'green') }}">
+      <div class="label">集中度评估</div><div class="value">{{ risk.level }}</div><div class="sub">最大账户占比 {{ risk.concentration }}%</div>
+    </div>
+  </div>
+  <div class="panel"><h2>评估说明</h2><p style="font-size:16px;line-height:1.6">{{ risk.note }}</p></div>
 </div>
 {% endblock %}

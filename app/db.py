@@ -93,6 +93,26 @@ CREATE TABLE IF NOT EXISTS op_log (
     detail TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
+CREATE TABLE IF NOT EXISTS login_attempt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    ip TEXT,
+    success INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type TEXT NOT NULL DEFAULT 'deposit',
+    owner_id INTEGER NOT NULL,
+    filename TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    mime TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_attach_owner ON attachments(owner_type, owner_id);
 """
 
 DEFAULT_SETTINGS = {
@@ -108,6 +128,13 @@ DEFAULT_SETTINGS = {
     "remind_days": "30,7,1,0,-1,-7",
     "remind_time": "08:00",
     "digest_enabled": "1",
+    # 账户/银行预设（每行一个）
+    "accounts_preset": "",
+    # 自定义图标：logo 文件名为 data 目录下文件名，空则用默认 ¥
+    "custom_logo": "",
+    # 安全：登录失败锁定
+    "login_max_fail": "5",
+    "session_timeout_min": "120",
 }
 
 # 老库可能缺少的列，按顺序补齐
@@ -207,3 +234,29 @@ def log_notify(conn, deposit_id, channel, kind, message, status):
         (deposit_id, channel, kind, message[:2000], status),
     )
     conn.commit()
+
+
+def recent_fail_count(conn, username, window_min=15):
+    """统计窗口期内某用户名的失败登录次数。"""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM login_attempt WHERE username=? AND success=0 "
+        "AND created_at >= datetime('now','localtime','-{} minutes')".format(int(window_min)),
+        (username,),
+    ).fetchone()
+    return row[0] if row else 0
+
+
+def log_login_attempt(conn, username, ip, success):
+    conn.execute(
+        "INSERT INTO login_attempt(username,ip,success) VALUES(?,?,?)",
+        (username or "", ip or "", 1 if success else 0),
+    )
+    # 清理 7 天前的记录，避免表膨胀（省内存/磁盘）
+    conn.execute("DELETE FROM login_attempt WHERE created_at < datetime('now','localtime','-7 days')")
+    conn.commit()
+
+
+def accounts_preset_list(conn):
+    """读取账户预设列表。"""
+    raw = get_setting(conn, "accounts_preset", "")
+    return [x.strip() for x in raw.replace("，", "\n").replace(",", "\n").split("\n") if x.strip()]

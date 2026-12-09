@@ -1,9 +1,10 @@
-"""Web 路由：仪表盘、存款管理、账户统计、历史、保单、坏账、设置、导入导出。"""
+"""Web 路由：仪表盘、存款理财、账户统计、历史、保单、坏账、设置、导入导出。"""
 import io
 import json
+import os
 from datetime import date, datetime
 
-from flask import (Blueprint, flash, g, jsonify, redirect, render_template,
+from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 
 from . import calc, charts, db, notifier, scheduler
@@ -38,11 +39,45 @@ def close_conn(exc=None):
 
 def inject_globals():
     conn = get_conn()
+    from flask import request as req
+    logo_name = db.get_setting(conn, "custom_logo", "")
     return {
         "app_name": db.get_setting(conn, "app_name", "资金管理"),
         "today": date.today().isoformat(),
         "username": session.get("username", ""),
+        "has_custom_logo": bool(logo_name),
+        "active_nav": req.endpoint,
     }
+
+
+def logo_dir():
+    from flask import current_app
+    d = os.path.join(current_app.config["DATA_DIR"], "branding")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+@bp.route("/branding/logo")
+def branding_logo():
+    conn = get_conn()
+    name = db.get_setting(conn, "custom_logo", "")
+    if name:
+        path = os.path.join(logo_dir(), name)
+        if os.path.exists(path):
+            return send_file(path, max_age=3600)
+    # 默认：返回内联 SVG 图标
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+           '<rect width="64" height="64" rx="14" fill="#f59e0b"/>'
+           '<text x="32" y="44" font-size="38" font-family="Arial" font-weight="bold" '
+           'fill="#fff" text-anchor="middle">¥</text></svg>')
+    from flask import Response
+    return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
+
+
+@bp.route("/favicon.ico")
+@bp.route("/favicon")
+def favicon():
+    return branding_logo()
 
 
 def _float(value, default=0.0):
@@ -67,22 +102,33 @@ def dashboard():
     rows = conn.execute("SELECT * FROM deposits ORDER BY maturity_date").fetchall()
     summary = calc.summarize(rows)
     accounts = calc.by_account(rows)
+    products = calc.by_product(rows)
     expiring = sorted(
         [r for r in summary["rows"] if r["remaining"] is not None and -7 <= r["remaining"] <= 90],
         key=lambda x: x["remaining"] or 0,
     )[:12]
     forecast = calc.maturity_forecast(rows, months=12)
+    due30_amt, due30_cnt = calc.due_within(rows, 30)
+    due90_amt, due90_cnt = calc.due_within(rows, 90)
+    projected_income = calc.projected_annual_income(rows)
+    risk = calc.risk_profile(rows)
+
     pie = charts.pie_chart([(a["account"], a["total"]) for a in accounts], "账户资产占比")
     tier_bar = charts.bar_chart(
         [(n, summary["tiers"][n]["total"]) for n in calc.TIER_ORDER if summary["tiers"][n]["count"]],
         "到期分档资金", color="#3b82f6")
+    product_bar = charts.bar_chart(
+        [(p["name"], p["total"]) for p in products], "资产结构（按产品）", color="#8b5cf6")
     forecast_svg = charts.forecast_chart(forecast)
     growth_svg = charts.growth_projection_chart(
         summary["total_assets"], summary["weighted_rate"], years=5)
     return render_template("dashboard.html", summary=summary, accounts=accounts,
-                           expiring=expiring, forecast=forecast, pie=pie,
-                           tier_bar=tier_bar, forecast_svg=forecast_svg,
-                           growth_svg=growth_svg)
+                           products=products, expiring=expiring, forecast=forecast,
+                           pie=pie, tier_bar=tier_bar, product_bar=product_bar,
+                           forecast_svg=forecast_svg, growth_svg=growth_svg,
+                           due30_amt=due30_amt, due30_cnt=due30_cnt,
+                           due90_amt=due90_amt, due90_cnt=due90_cnt,
+                           projected_income=projected_income, risk=risk)
 
 
 # ---------- 存款管理 ----------
@@ -111,7 +157,26 @@ def deposit_form(dep_id=None):
         f = request.form
         principal = _float(f.get("principal"))
         rate = _float(f.get("rate"))
-        term_days = _int(f.get("term_days"))
+        # 期限：前端可选 天/月/年，统一换算为天数存储
+        term_value = _float(f.get("term_value"))
+        term_unit = (f.get("term_unit") or "day").strip()
+        if term_value:
+            if term_unit == "month":
+                term_days = int(round(term_value * 30.4375))
+            elif term_unit == "year":
+                term_days = int(round(term_value * 365))
+            else:
+                term_days = int(round(term_value))
+        else:
+            term_days = _int(f.get("term_days"))
+        # 若填写了起息日且未填到期日，可按期限推算到期日
+        start_date = f.get("start_date", "").strip()
+        maturity = f.get("maturity_date", "").strip()
+        if not maturity and start_date and term_days > 0:
+            from datetime import timedelta
+            sd = calc.parse_date(start_date)
+            if sd:
+                maturity = (sd + timedelta(days=term_days)).isoformat()
         interest_raw = str(f.get("interest") or "").strip()
         if interest_raw == "":
             interest = calc.compute_interest(principal, rate, term_days)
@@ -120,8 +185,8 @@ def deposit_form(dep_id=None):
         total = _float(f.get("total"), principal + interest)
         values = (
             f.get("account", "").strip(), f.get("product", "").strip(),
-            principal, interest, total, f.get("maturity_date", "").strip(),
-            f.get("note", "").strip(), rate, f.get("start_date", "").strip(),
+            principal, interest, total, maturity,
+            f.get("note", "").strip(), rate, start_date,
             term_days, f.get("category", "存款").strip(),
         )
         try:
@@ -146,21 +211,177 @@ def deposit_form(dep_id=None):
         except Exception as exc:
             flash("保存失败：" + str(exc)[:200], "error")
         return redirect(url_for("main.deposits"))
-    return render_template("deposit_form.html", row=row)
+    # 期限回显：按天数反推一个合适单位
+    term_value, term_unit = "", "day"
+    if row and row["term_days"]:
+        td = int(row["term_days"])
+        if td % 365 == 0:
+            term_value, term_unit = td // 365, "year"
+        elif td % 30 == 0:
+            term_value, term_unit = td // 30, "month"
+        else:
+            term_value, term_unit = td, "day"
+    return render_template("deposit_form.html", row=row,
+                           accounts=db.accounts_preset_list(conn),
+                           term_value=term_value, term_unit=term_unit)
+
+
+def _purge_attachments(conn, dep_id):
+    """删除某条存款的全部附件（数据库记录 + 磁盘文件），避免孤儿文件。"""
+    rows = conn.execute("SELECT * FROM attachments WHERE owner_type='deposit' AND owner_id=?",
+                        (dep_id,)).fetchall()
+    for a in rows:
+        path = os.path.join(attachment_dir(), a["stored_name"])
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+    conn.execute("DELETE FROM attachments WHERE owner_type='deposit' AND owner_id=?", (dep_id,))
 
 
 @bp.route("/deposits/<int:dep_id>/delete", methods=["POST"])
 @login_required
 def deposit_delete(dep_id):
-    """删除存款：移入历史归档，可恢复。"""
+    """删除存款：移入历史归档，可恢复；同时清理其附件。"""
     conn = get_conn()
     row = conn.execute("SELECT * FROM deposits WHERE id=?", (dep_id,)).fetchone()
     if row:
         _archive(conn, row, "删除")
+        _purge_attachments(conn, dep_id)
         conn.execute("DELETE FROM deposits WHERE id=?", (dep_id,))
         conn.commit()
         db.log_op(conn, session.get("username"), "删除存款到历史", row["account"])
         flash("已删除并移入历史记录", "ok")
+    return redirect(url_for("main.deposits"))
+
+
+# ---------- 存款详情与附件 ----------
+def attachment_dir():
+    from flask import current_app
+    d = os.path.join(current_app.config["DATA_DIR"], "attachments")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+ALLOWED_ATTACH_EXT = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",  # 图片
+    ".pdf",  # PDF
+    ".txt", ".csv", ".md",  # 文本
+    ".doc", ".docx", ".xls", ".xlsx",  # 文档
+    ".zip", ".rar", ".7z",  # 压缩
+}
+PREVIEW_INLINE = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".pdf", ".txt", ".csv", ".md"}
+
+
+@bp.route("/deposits/<int:dep_id>")
+@login_required
+def deposit_detail(dep_id):
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM deposits WHERE id=?", (dep_id,)).fetchone()
+    if row is None:
+        flash("记录不存在", "error")
+        return redirect(url_for("main.deposits"))
+    d = calc.enrich(row)
+    files = conn.execute(
+        "SELECT * FROM attachments WHERE owner_type='deposit' AND owner_id=? ORDER BY id DESC",
+        (dep_id,)).fetchall()
+    return render_template("deposit_detail.html", d=d, files=files)
+
+
+@bp.route("/deposits/<int:dep_id>/attachments", methods=["POST"])
+@login_required
+def attachment_upload(dep_id):
+    conn = get_conn()
+    row = conn.execute("SELECT id FROM deposits WHERE id=?", (dep_id,)).fetchone()
+    if not row:
+        flash("记录不存在", "error")
+        return redirect(url_for("main.deposits"))
+    files = request.files.getlist("files")
+    saved = 0
+    for fs in files:
+        if not fs or not fs.filename:
+            continue
+        ext = os.path.splitext(fs.filename)[1].lower()
+        if ext not in ALLOWED_ATTACH_EXT:
+            flash("不支持的附件类型：{}".format(ext or fs.filename), "error")
+            continue
+        stored = "{}_{}{}".format(dep_id, os.urandom(8).hex(), ext)
+        path = os.path.join(attachment_dir(), stored)
+        try:
+            fs.save(path)
+            size = os.path.getsize(path)
+            if size > 10 * 1024 * 1024:
+                os.remove(path)
+                flash("单个附件不能超过 10MB", "error")
+                continue
+            conn.execute(
+                "INSERT INTO attachments(owner_type,owner_id,filename,stored_name,size,mime) "
+                "VALUES('deposit',?,?,?,?,?)",
+                (dep_id, fs.filename[:200], stored, size, fs.mimetype or "application/octet-stream"))
+            saved += 1
+        except OSError as exc:
+            flash("附件保存失败：" + str(exc)[:100], "error")
+    conn.commit()
+    if saved:
+        db.log_op(conn, session.get("username"), "上传附件", "存款#{} {}个".format(dep_id, saved))
+        flash("已上传 {} 个附件".format(saved), "ok")
+    return redirect(url_for("main.deposit_detail", dep_id=dep_id))
+
+
+def _get_attachment(aid):
+    return None
+
+
+@bp.route("/attachments/<int:aid>/preview")
+@login_required
+def attachment_preview(aid):
+    conn = get_conn()
+    a = conn.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone()
+    if not a:
+        abort(404)
+    path = os.path.join(attachment_dir(), a["stored_name"])
+    if not os.path.exists(path):
+        abort(404)
+    ext = os.path.splitext(a["stored_name"])[1].lower()
+    inline = ext in PREVIEW_INLINE
+    return send_file(path, mimetype=a["mime"] or None, as_attachment=not inline,
+                     download_name=a["filename"], conditional=True)
+
+
+@bp.route("/attachments/<int:aid>/download")
+@login_required
+def attachment_download(aid):
+    conn = get_conn()
+    a = conn.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone()
+    if not a:
+        abort(404)
+    path = os.path.join(attachment_dir(), a["stored_name"])
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path, as_attachment=True, download_name=a["filename"], conditional=True)
+
+
+@bp.route("/attachments/<int:aid>/delete", methods=["POST"])
+@login_required
+def attachment_delete(aid):
+    conn = get_conn()
+    a = conn.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone()
+    dep_id = None
+    if a:
+        dep_id = a["owner_id"]
+        path = os.path.join(attachment_dir(), a["stored_name"])
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+        conn.execute("DELETE FROM attachments WHERE id=?", (aid,))
+        conn.commit()
+        db.log_op(conn, session.get("username"), "删除附件", a["filename"])
+        flash("附件已删除", "ok")
+    if dep_id:
+        return redirect(url_for("main.deposit_detail", dep_id=dep_id))
     return redirect(url_for("main.deposits"))
 
 
@@ -204,6 +425,7 @@ def settle_form(dep_id):
         actual_rate = calc.actual_annual_rate(principal, actual_interest, days)
         _archive(conn, row, "结清", actual_interest, actual_total, actual_rate,
                  settled_date, days)
+        _purge_attachments(conn, dep_id)
         conn.execute("DELETE FROM deposits WHERE id=?", (dep_id,))
         conn.commit()
         db.log_op(conn, session.get("username"), "结清存款",
@@ -298,29 +520,96 @@ def accounts():
     conn = get_conn()
     rows = conn.execute("SELECT * FROM deposits").fetchall()
     groups = calc.by_account(rows)
+    products = calc.by_product(rows)
+    summary = calc.summarize(rows)
+    risk = calc.risk_profile(rows)
+    projected_income = calc.projected_annual_income(rows)
     pie = charts.pie_chart([(g["account"], g["total"]) for g in groups], "账户资产占比")
     bar = charts.bar_chart([(g["account"], g["total"]) for g in groups], "各账户资产总额")
     interest_bar = charts.bar_chart([(g["account"], g["interest"]) for g in groups],
                                     "各账户到期利息", color="#10b981")
+    product_pie = charts.pie_chart([(p["name"], p["total"]) for p in products], "资产结构")
     return render_template("accounts.html", groups=groups, pie=pie, bar=bar,
-                           interest_bar=interest_bar)
+                           interest_bar=interest_bar, products=products,
+                           product_pie=product_pie, summary=summary,
+                           risk=risk, projected_income=projected_income)
 
 
-# ---------- 保单 / 坏账 ----------
+# ---------- 保单（独立模块，完整增删改） ----------
 @bp.route("/insurance")
 @login_required
 def insurance():
     conn = get_conn()
-    return render_template("insurance.html",
-                           rows=conn.execute("SELECT * FROM insurance").fetchall())
+    rows = conn.execute("SELECT * FROM insurance ORDER BY id").fetchall()
+    total_coverage = sum(_float(r["coverage"]) for r in rows)
+    total_premium = sum(_float(r["premium"]) for r in rows)
+    return render_template("insurance.html", rows=rows,
+                           total_coverage=total_coverage, total_premium=total_premium)
 
 
+@bp.route("/insurance/new", methods=["GET", "POST"])
+@bp.route("/insurance/<int:iid>/edit", methods=["GET", "POST"])
+@login_required
+def insurance_form(iid=None):
+    conn = get_conn()
+    row = None
+    if iid:
+        row = conn.execute("SELECT * FROM insurance WHERE id=?", (iid,)).fetchone()
+        if row is None:
+            flash("保单不存在", "error")
+            return redirect(url_for("main.insurance"))
+    if request.method == "POST":
+        f = request.form
+        vals = (
+            f.get("name", "").strip(), f.get("company", "").strip(),
+            f.get("policy_no", "").strip(), _float(f.get("coverage")),
+            f.get("product", "").strip(), f.get("start_date", "").strip(),
+            f.get("valid_until", "").strip(), _float(f.get("premium")),
+            f.get("channel", "").strip(), f.get("phone", "").strip(),
+            f.get("note", "").strip(),
+        )
+        try:
+            if row:
+                conn.execute(
+                    "UPDATE insurance SET name=?,company=?,policy_no=?,coverage=?,product=?,"
+                    "start_date=?,valid_until=?,premium=?,channel=?,phone=?,note=? WHERE id=?",
+                    vals + (iid,))
+                flash("已更新保单", "ok")
+            else:
+                conn.execute(
+                    "INSERT INTO insurance(name,company,policy_no,coverage,product,"
+                    "start_date,valid_until,premium,channel,phone,note) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)", vals)
+                flash("已新增保单", "ok")
+            conn.commit()
+            db.log_op(conn, session.get("username"), "保单保存", f.get("name", ""))
+        except Exception as exc:
+            flash("保存失败：" + str(exc)[:200], "error")
+        return redirect(url_for("main.insurance"))
+    return render_template("insurance_form.html", row=row)
+
+
+@bp.route("/insurance/<int:iid>/delete", methods=["POST"])
+@login_required
+def insurance_delete(iid):
+    conn = get_conn()
+    conn.execute("DELETE FROM insurance WHERE id=?", (iid,))
+    conn.commit()
+    db.log_op(conn, session.get("username"), "删除保单", str(iid))
+    flash("已删除保单", "ok")
+    return redirect(url_for("main.insurance"))
+
+
+# ---------- 坏账（独立模块，不纳入存款统计） ----------
 @bp.route("/debts")
 @login_required
 def debts():
     conn = get_conn()
-    return render_template("debts.html",
-                           rows=conn.execute("SELECT * FROM bad_debts").fetchall())
+    rows = conn.execute("SELECT * FROM bad_debts ORDER BY id").fetchall()
+    total_owe = sum(_float(r["owe"]) for r in rows)
+    total_principal = sum(_float(r["principal"]) for r in rows)
+    return render_template("debts.html", rows=rows,
+                           total_owe=total_owe, total_principal=total_principal)
 
 
 # ---------- 设置 ----------
@@ -334,6 +623,33 @@ def settings():
         db.set_setting(conn, "remind_days", f.get("remind_days", "").strip())
         db.set_setting(conn, "remind_time", f.get("remind_time", "08:00").strip())
         db.set_setting(conn, "digest_enabled", "1" if f.get("digest_enabled") else "0")
+        db.set_setting(conn, "accounts_preset", f.get("accounts_preset", "").strip())
+        db.set_setting(conn, "login_max_fail", f.get("login_max_fail", "5").strip() or "5")
+        db.set_setting(conn, "session_timeout_min", f.get("session_timeout_min", "120").strip() or "120")
+        # 自定义 LOGO 上传
+        logo = request.files.get("logo_file")
+        if logo and logo.filename:
+            ext = os.path.splitext(logo.filename)[1].lower()
+            if ext not in (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"):
+                flash("LOGO 仅支持 png/jpg/gif/svg/webp 格式", "error")
+            else:
+                safe = "logo" + ext
+                try:
+                    # 先删旧的不同扩展名图标，避免残留
+                    for old in os.listdir(logo_dir()):
+                        if old.startswith("logo."):
+                            try:
+                                os.remove(os.path.join(logo_dir(), old))
+                            except OSError:
+                                pass
+                    logo.save(os.path.join(logo_dir(), safe))
+                    db.set_setting(conn, "custom_logo", safe)
+                    flash("LOGO 已更新", "ok")
+                except OSError as exc:
+                    flash("LOGO 保存失败：" + str(exc)[:100], "error")
+        if f.get("remove_logo"):
+            db.set_setting(conn, "custom_logo", "")
+            flash("已恢复默认图标", "ok")
         cfg = notifier.channels_config(conn)
         for ch, conf in cfg.items():
             if not isinstance(conf, dict):
@@ -362,6 +678,10 @@ def settings():
         remind_time=db.get_setting(conn, "remind_time", "08:00"),
         digest=db.get_setting(conn, "digest_enabled", "1") == "1",
         app_name=db.get_setting(conn, "app_name", "资金管理"),
+        accounts_preset=db.get_setting(conn, "accounts_preset", ""),
+        login_max_fail=db.get_setting(conn, "login_max_fail", "5"),
+        session_timeout_min=db.get_setting(conn, "session_timeout_min", "120"),
+        has_logo=bool(db.get_setting(conn, "custom_logo", "")),
         logs=logs, op_logs=op_logs, users=users)
 
 
@@ -549,3 +869,62 @@ def api_summary():
     conn = get_conn()
     rows = conn.execute("SELECT * FROM deposits").fetchall()
     return jsonify(calc.summarize(rows))
+
+
+def _fuzzy_score(text, query):
+    """简易模糊匹配：query 作为子序列出现在 text 中即命中，越连续得分越高。"""
+    if not query:
+        return 0
+    t, q = text.lower(), query.lower()
+    if q in t:
+        return 100 - t.index(q)  # 连续子串优先，越靠前越高
+    pos = -1
+    score = 0
+    for ch in q:
+        idx = t.find(ch, pos + 1)
+        if idx < 0:
+            return -1  # 不命中
+        score += 1
+        pos = idx
+    return score
+
+
+@bp.route("/api/search")
+@login_required
+def api_search():
+    """实时模糊搜索存款：多关键词 AND，跨账户/产品/备注/分类。"""
+    q = (request.args.get("q") or "").strip()
+    limit = min(_int(request.args.get("limit"), 50), 200)
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM deposits").fetchall()
+    if not q:
+        return jsonify({"query": q, "count": len(rows), "items": []})
+    # 多关键词按空格拆分，全部命中才算
+    terms = [t for t in q.replace("，", " ").replace(",", " ").split() if t]
+    results = []
+    for raw in rows:
+        d = calc.enrich(raw)
+        hay_parts = [str(d.get("account") or ""), str(d.get("product") or ""),
+                     str(d.get("note") or ""), str(d.get("category") or ""),
+                     str(d.get("start_date") or ""), str(d.get("maturity_date") or ""),
+                     str(d.get("principal") or ""), str(d.get("total") or "")]
+        hay = " ".join(hay_parts)
+        total = 0
+        ok = True
+        for term in terms:
+            s = _fuzzy_score(hay, term)
+            if s < 0:
+                ok = False
+                break
+            total += s
+        if not ok:
+            continue
+        results.append({
+            "id": d["id"], "account": d.get("account"), "product": d.get("product"),
+            "principal": d.get("principal"), "total": d.get("total"),
+            "maturity_date": d.get("maturity_date"), "remaining": d.get("remaining"),
+            "status": d.get("status"), "rate": d.get("rate"),
+            "_score": total,
+        })
+    results.sort(key=lambda x: (-x["_score"], x["remaining"] if x.get("remaining") is not None else 99999))
+    return jsonify({"query": q, "count": len(results), "items": results[:limit]})

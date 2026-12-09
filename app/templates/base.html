@@ -5,21 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1e3a5f">
 <title>{% block title %}{{ app_name }}{% endblock %}</title>
+<link rel="icon" href="{{ url_for('main.favicon') }}">
+<link rel="apple-touch-icon" href="{{ url_for('main.favicon') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <div class="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><span class="logo">¥</span><span>{{ app_name }}</span></div>
+    <div class="brand">
+      <img class="logo-img" src="{{ url_for('main.branding_logo') }}" alt="logo">
+      <span>{{ app_name }}</span>
+    </div>
     <nav>
-      <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if request.endpoint=='main.dashboard' }}"><i>📊</i><span>概览</span></a>
-      <a href="{{ url_for('main.deposits') }}" class="{{ 'active' if request.endpoint in ['main.deposits','main.deposit_form','main.settle_form'] }}"><i>💰</i><span>存款管理</span></a>
-      <a href="{{ url_for('main.accounts') }}" class="{{ 'active' if request.endpoint=='main.accounts' }}"><i>🏦</i><span>账户统计</span></a>
-      <a href="{{ url_for('main.history') }}" class="{{ 'active' if request.endpoint=='main.history' }}"><i>📜</i><span>历史记录</span></a>
-      <a href="{{ url_for('main.insurance') }}" class="{{ 'active' if request.endpoint=='main.insurance' }}"><i>🛡️</i><span>保单</span></a>
-      <a href="{{ url_for('main.debts') }}" class="{{ 'active' if request.endpoint=='main.debts' }}"><i>⚠️</i><span>坏账</span></a>
-      <a href="{{ url_for('main.import_page') }}" class="{{ 'active' if request.endpoint=='main.import_page' }}"><i>📥</i><span>导入导出</span></a>
-      <a href="{{ url_for('main.settings') }}" class="{{ 'active' if request.endpoint=='main.settings' }}"><i>⚙️</i><span>设置</span></a>
+      <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if active_nav=='main.dashboard' }}"><i>📊</i><span>概览</span></a>
+      <a href="{{ url_for('main.deposits') }}" class="{{ 'active' if active_nav in ['main.deposits','main.deposit_form','main.settle_form','main.deposit_detail'] }}"><i>💰</i><span>存款理财</span></a>
+      <a href="{{ url_for('main.accounts') }}" class="{{ 'active' if active_nav=='main.accounts' }}"><i>🏦</i><span>账户统计</span></a>
+      <a href="{{ url_for('main.history') }}" class="{{ 'active' if active_nav=='main.history' }}"><i>📜</i><span>历史记录</span></a>
+      <a href="{{ url_for('main.insurance') }}" class="{{ 'active' if active_nav in ['main.insurance','main.insurance_form'] }}"><i>🛡️</i><span>保单</span></a>
+      <a href="{{ url_for('main.debts') }}" class="{{ 'active' if active_nav=='main.debts' }}"><i>⚠️</i><span>坏账</span></a>
+      <a href="{{ url_for('main.import_page') }}" class="{{ 'active' if active_nav=='main.import_page' }}"><i>📥</i><span>导入导出</span></a>
+      <a href="{{ url_for('main.settings') }}" class="{{ 'active' if active_nav=='main.settings' }}"><i>⚙️</i><span>设置</span></a>
     </nav>
     <div class="side-foot">
       <span class="foot-user">{{ username }}</span>

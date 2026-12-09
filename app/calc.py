@@ -78,6 +78,86 @@ def enrich(row, today=None):
     return d
 
 
+def by_product(rows, today=None):
+    """按产品名维度统计（用于资产结构）；同一账户多笔同类会各自成项。"""
+    groups = defaultdict(lambda: {"count": 0, "principal": 0.0, "interest": 0.0, "total": 0.0})
+    for d in (enrich(r, today) for r in rows):
+        raw_name = (d.get("product") or d.get("category") or "其他").strip()
+        # 产品名过长时截断，便于图表展示
+        key = raw_name[:10] if raw_name else "其他"
+        g = groups[key]
+        g["count"] += 1
+        g["principal"] += float(d["principal"] or 0)
+        g["interest"] += float(d["interest"] or 0)
+        g["total"] += float(d["total"] or 0)
+    total = sum(g["total"] for g in groups.values())
+    out = []
+    for name, g in groups.items():
+        g = dict(g); g["name"] = name
+        g["share"] = round((g["total"] / total * 100) if total else 0, 2)
+        for k in ("principal", "interest", "total"):
+            g[k] = round(g[k], 2)
+        out.append(g)
+    out.sort(key=lambda x: x["total"], reverse=True)
+    return out
+
+
+def due_within(rows, days, today=None):
+    """未来 N 天内到期的金额与笔数。"""
+    today = today or date.today()
+    amount, count = 0.0, 0
+    for raw in rows:
+        r = dict(raw)
+        d = parse_date(r.get("maturity_date"))
+        if not d:
+            continue
+        delta = (d - today).days
+        if 0 <= delta <= days:
+            amount += float(r.get("total") or 0)
+            count += 1
+    return round(amount, 2), count
+
+
+def projected_annual_income(rows):
+    """按各笔本金与年化推算未来 12 个月预计收益（简化：按剩余期限折算）。"""
+    from datetime import date as _date
+    today = _date.today()
+    total = 0.0
+    for raw in rows:
+        r = dict(raw)
+        p = float(r.get("principal") or 0)
+        rate = float(r.get("rate") or 0)
+        if p <= 0:
+            continue
+        if rate > 0:
+            total += p * rate / 100.0
+        else:
+            # 无利率时用到期利息按剩余年数折算
+            interest = float(r.get("interest") or 0)
+            d = parse_date(r.get("maturity_date"))
+            if d and interest:
+                days = max((d - today).days, 1)
+                total += interest / days * 365
+    return round(total, 2)
+
+
+def risk_profile(rows, today=None):
+    """简单的风险评估：集中度（最大账户占比）与到期集中度。"""
+    accts = by_account(rows, today)
+    if not accts:
+        return {"concentration": 0, "level": "无数据", "note": ""}
+    top = accts[0]
+    conc = top["share"]
+    if conc >= 60:
+        level, note = "偏高", "单一账户占比过高，建议分散"
+    elif conc >= 40:
+        level, note = "中等", "资产较集中，可适度分散"
+    else:
+        level, note = "良好", "账户分布较均衡"
+    return {"concentration": round(conc, 2), "top_account": top["account"],
+            "level": level, "note": note}
+
+
 TIER_ORDER = ["已到期", "30天内", "90天内", "180天内", "一年内", "一年以上", "未知"]
 
 

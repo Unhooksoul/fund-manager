@@ -3,22 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 - 资金管理</title>
+<title>{{ app_name }}</title>
+<link rel="icon" href="{{ url_for('main.favicon') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="login-body">
 <div class="login-card">
-  <div class="login-logo">¥</div>
-  <h1>资金管理</h1>
+  <img class="login-logo-img" src="{{ url_for('main.branding_logo') }}" alt="logo">
+  <h1>{{ app_name }}</h1>
   <p class="login-sub">登录后查看与管理您的资产</p>
   {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
   <form method="post" autocomplete="on">
     <input type="hidden" name="next" value="{{ next }}">
-    <div class="field"><label>用户名</label><input name="username" value="admin" autocomplete="username" required autofocus></div>
+    <div class="field"><label>用户名</label><input name="username" autocomplete="username" required autofocus></div>
     <div class="field" style="margin-top:14px"><label>密码</label><input name="password" type="password" autocomplete="current-password" required></div>
-    <button class="btn btn-primary" type="submit" style="width:100%;margin-top:22px;padding:12px">🔐 登录</button>
+    <button class="btn btn-primary" type="submit" style="width:100%;margin-top:22px;padding:12px">登录</button>
   </form>
-  <div class="login-hint">初始账号 admin / admin123，登录后请在设置中修改密码</div>
 </div>
 </body>
 </html>

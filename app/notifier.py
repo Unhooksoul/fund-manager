@@ -6,8 +6,6 @@ from email.mime.text import MIMEText
 from email.utils import formataddr
 from flask import current_app
 
-import requests
-
 _app = None
 
 
@@ -26,6 +24,8 @@ def channels_config(conn):
 
 
 def _post_json(url, payload, timeout=10):
+    # 延迟导入 requests，仅在真正推送时才加载，降低常驻内存
+    import requests
     r = requests.post(url, json=payload, timeout=timeout)
     r.raise_for_status()
     return r.text[:200]

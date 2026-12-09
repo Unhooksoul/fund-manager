@@ -3,34 +3,63 @@
 {% block crumb %}资产概览{% endblock %}
 {% block content %}
 <div class="cards">
-  <div class="card green"><div class="label">总资产（本息合计）</div><div class="value">¥{{ summary.total_assets|money }}</div><div class="sub">共 {{ summary.count }} 笔存款 · {{ accounts|length }} 个账户</div></div>
+  <div class="card green"><div class="label">总资产（本息合计）</div><div class="value">¥{{ summary.total_assets|money }}</div><div class="sub">共 {{ summary.count }} 笔 · {{ accounts|length }} 个账户</div></div>
   <div class="card"><div class="label">本金合计</div><div class="value">¥{{ summary.total_principal|money }}</div></div>
   <div class="card amber"><div class="label">到期利息合计</div><div class="value">¥{{ summary.total_interest|money }}</div></div>
   <div class="card"><div class="label">加权平均利率</div><div class="value">{{ summary.weighted_rate }}%</div><div class="sub">利息 ÷ 本金</div></div>
 </div>
 
-<div class="chart-grid">
-  <div class="panel chart-panel"><h2>🥧 账户资产占比</h2>{{ pie|safe }}</div>
-  <div class="panel chart-panel"><h2>📊 到期分档资金</h2>{{ tier_bar|safe }}</div>
+<div class="segmented" data-group="dash">
+  <button class="active" data-target="pane-overview">资产分布</button>
+  <button data-target="pane-forecast">到期预测</button>
+  <button data-target="pane-eval">收益评估</button>
 </div>
 
-<div class="panel">
-  <h2>📈 未来 12 个月到期资金预测</h2>
-  {{ forecast_svg|safe }}
-  <div class="tbl-wrap" style="margin-top:12px"><table class="sortable">
-    <thead><tr><th>月份</th><th class="num">到期笔数</th><th class="num">当月到账(¥)</th><th class="num">累计到账(¥)</th></tr></thead>
-    <tbody>
-    {% for p in forecast %}
-      <tr><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.amount|money }}</td><td class="num">{{ p.cumulative|money }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
+<div class="seg-pane active" id="pane-overview" data-pane-group="dash">
+  <div class="chart-grid">
+    <div class="panel chart-panel"><h2>🥧 账户资产占比</h2>{{ pie|safe }}</div>
+    <div class="panel chart-panel"><h2>📊 到期分档资金</h2>{{ tier_bar|safe }}</div>
+  </div>
+  <div class="panel chart-panel"><h2>🧩 资产结构（按产品）</h2>{{ product_bar|safe }}</div>
 </div>
 
-<div class="panel">
-  <h2>🔮 资产增长预测（5 年）</h2>
-  {{ growth_svg|safe }}
-  <div class="hint">按当前加权平均利率复利测算，仅供参考。</div>
+<div class="seg-pane" id="pane-forecast" data-pane-group="dash">
+  <div class="cards compact">
+    <div class="card amber"><div class="label">30 天内到期</div><div class="value">¥{{ due30_amt|money }}</div><div class="sub">{{ due30_cnt }} 笔</div></div>
+    <div class="card"><div class="label">90 天内到期</div><div class="value">¥{{ due90_amt|money }}</div><div class="sub">{{ due90_cnt }} 笔</div></div>
+  </div>
+  <div class="panel">
+    <h2>📈 未来 12 个月到期资金预测</h2>
+    {{ forecast_svg|safe }}
+    <details class="fold" style="margin-top:12px;box-shadow:none;border:none">
+      <summary>查看月度明细表</summary>
+      <div class="fold-body">
+        <div class="tbl-wrap"><table class="sortable">
+          <thead><tr><th>月份</th><th class="num">到期笔数</th><th class="num">当月到账(¥)</th><th class="num">累计到账(¥)</th></tr></thead>
+          <tbody>
+          {% for p in forecast %}
+            <tr><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.amount|money }}</td><td class="num">{{ p.cumulative|money }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+      </div>
+    </details>
+  </div>
+</div>
+
+<div class="seg-pane" id="pane-eval" data-pane-group="dash">
+  <div class="cards compact">
+    <div class="card"><div class="label">预计年度收益</div><div class="value">¥{{ projected_income|money }}</div></div>
+    <div class="card {{ 'red' if risk.level=='偏高' else ('amber' if risk.level=='中等' else 'green') }}">
+      <div class="label">集中度评估</div><div class="value">{{ risk.level }}</div>
+      <div class="sub">最大账户 {{ risk.concentration }}%</div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>🔮 资产增长预测（5 年）</h2>
+    {{ growth_svg|safe }}
+    <div class="hint">按当前加权平均利率复利测算，仅供参考；{{ risk.note }}</div>
+  </div>
 </div>
 
 <div class="panel">
@@ -39,14 +68,14 @@
   <div class="tbl-wrap"><table class="sortable">
     <thead><tr><th>账户</th><th>产品</th><th class="num">本息合计</th><th>到期日</th><th class="num">剩余</th><th>状态</th></tr></thead>
     <tbody>
-    {% for d in expiring %}
+    {% for d in expiring[:8] %}
       <tr>
-        <td>{{ d.account }}</td>
-        <td title="{{ d.product }}">{{ (d.product or '-')[:24] }}</td>
-        <td class="num">{{ d.total|money }}</td>
-        <td>{{ d.maturity_date }}</td>
-        <td class="num">{{ d.remaining }} 天</td>
-        <td><span class="badge {{ 'b-red' if d.remaining<0 else ('b-amber' if d.remaining<=30 else 'b-green') }}">{{ d.status }}</span></td>
+        <td data-label="账户">{{ d.account }}</td>
+        <td data-label="产品" title="{{ d.product }}">{{ (d.product or '-')[:24] }}</td>
+        <td class="num" data-label="本息" data-val="{{ d.total }}">{{ d.total|money }}</td>
+        <td data-label="到期日">{{ d.maturity_date }}</td>
+        <td class="num" data-label="剩余" data-val="{{ d.remaining }}">{{ d.remaining }} 天</td>
+        <td data-label="状态"><span class="badge {{ 'b-red' if d.remaining<0 else ('b-amber' if d.remaining<=30 else 'b-green') }}">{{ d.status }}</span></td>
       </tr>
     {% endfor %}
     </tbody>

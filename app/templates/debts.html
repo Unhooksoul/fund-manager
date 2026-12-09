@@ -1,27 +1,29 @@
 {% extends "base.html" %}
 {% block title %}坏账 - {{ app_name }}{% endblock %}
-{% block crumb %}坏账 / P2P{% endblock %}
+{% block crumb %}坏账管理{% endblock %}
 {% block content %}
-<div class="cards">
-  <div class="card red"><div class="label">欠账合计</div><div class="value">¥{{ (rows|sum(attribute='owe'))|money }}</div></div>
-  <div class="card"><div class="label">本金合计</div><div class="value">¥{{ (rows|sum(attribute='principal'))|money }}</div></div>
+<div class="cards compact">
+  <div class="card red"><div class="label">欠账合计</div><div class="value">¥{{ total_owe|money }}</div></div>
+  <div class="card"><div class="label">本金合计</div><div class="value">¥{{ total_principal|money }}</div><div class="sub">共 {{ rows|length }} 条记录</div></div>
 </div>
 <div class="panel">
-  <h2>⚠️ 坏账 / P2P 台账 <span class="hint">共 {{ rows|length }} 条</span></h2>
-  <div class="tbl-wrap"><table>
+  <h2>坏账台账 <span class="hint">独立存放，不计入存款理财与资产负债统计</span></h2>
+  <div class="tbl-wrap"><table class="sortable">
     <thead><tr><th>行</th><th>项目</th><th>到期日</th><th class="num">本金</th><th class="num">利息</th><th class="num">余额</th><th class="num">冻结</th><th class="num">欠账</th><th>备注</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
-        <td>{{ r.row_label or '' }}</td><td>{{ r.item or '' }}</td><td>{{ r.due_date or '' }}</td>
-        <td class="num">{{ r.principal|money }}</td>
-        <td class="num">{{ r.interest|money }}</td>
-        <td class="num">{{ r.balance|money }}</td>
-        <td class="num">{{ r.frozen|money }}</td>
-        <td class="num"><strong>{{ r.owe|money }}</strong></td>
-        <td>{{ (r.note or '')[:20] }}</td>
+        <td data-label="行">{{ r.row_label or '' }}</td>
+        <td data-label="项目">{{ r.item or '' }}</td>
+        <td data-label="到期日">{{ r.due_date or '' }}</td>
+        <td class="num" data-label="本金" data-val="{{ r.principal or 0 }}">{{ r.principal|money }}</td>
+        <td class="num" data-label="利息" data-val="{{ r.interest or 0 }}">{{ r.interest|money }}</td>
+        <td class="num" data-label="余额" data-val="{{ r.balance or 0 }}">{{ r.balance|money }}</td>
+        <td class="num" data-label="冻结" data-val="{{ r.frozen or 0 }}">{{ r.frozen|money }}</td>
+        <td class="num" data-label="欠账" data-val="{{ r.owe or 0 }}"><strong>{{ r.owe|money }}</strong></td>
+        <td data-label="备注">{{ (r.note or '')[:20] }}</td>
       </tr>
-    {% else %}<tr><td colspan="9" class="empty">暂无坏账数据</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="9" class="empty">暂无坏账记录</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </div>

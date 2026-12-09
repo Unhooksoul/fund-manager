@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}理财详情 - {{ app_name }}{% endblock %}
+{% block crumb %}理财详情 #{{ d.id }}{% endblock %}
+{% block content %}
+<div class="detail-head">
+  <div>
+    <h1 class="page-title">{{ d.account or '未命名账户' }}</h1>
+    <p class="page-sub">{{ d.product or '未填写产品' }}</p>
+  </div>
+  <div class="detail-actions">
+    <a href="{{ url_for('main.deposit_form', dep_id=d.id) }}" class="btn">编辑</a>
+    <a href="{{ url_for('main.settle_form', dep_id=d.id) }}" class="btn btn-settle">结清</a>
+    <a href="{{ url_for('main.deposits') }}" class="btn">返回</a>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card green"><div class="label">本息合计</div><div class="value">¥{{ d.total|money }}</div></div>
+  <div class="card"><div class="label">本金</div><div class="value">¥{{ d.principal|money }}</div></div>
+  <div class="card amber"><div class="label">到期利息</div><div class="value">¥{{ d.interest|money }}</div></div>
+  <div class="card"><div class="label">年利率 / 剩余</div><div class="value">{{ d.rate or '-' }}%</div><div class="sub">{{ d.remaining if d.remaining is not none else '-' }} 天 · {{ d.status }}</div></div>
+</div>
+
+<div class="panel">
+  <h2>📄 基本信息</h2>
+  <div class="info-box">
+    <div><span>起息日</span><strong>{{ d.start_date or '-' }}</strong></div>
+    <div><span>到期日</span><strong>{{ d.maturity_date or '-' }}</strong></div>
+    <div><span>期限（天）</span><strong>{{ d.term_days or '-' }}</strong></div>
+    <div><span>分类</span><strong>{{ d.category or '-' }}</strong></div>
+    <div><span>状态</span><strong>{{ d.status }}</strong></div>
+    <div><span>备注</span><strong>{{ d.note or '-' }}</strong></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>📎 附件 <span class="hint">支持图片、PDF、Word、Excel、压缩包，单个≤10MB</span></h2>
+  <form method="post" action="{{ url_for('main.attachment_upload', dep_id=d.id) }}" enctype="multipart/form-data" class="upload-row">
+    <label class="file-pick">
+      <input type="file" name="files" multiple id="fileInput" onchange="showPicked()">
+      <span>选择文件</span>
+    </label>
+    <span id="pickedName" class="hint">未选择文件</span>
+    <button class="btn btn-primary" type="submit">上传</button>
+  </form>
+
+  {% if files %}
+  <div class="attach-grid">
+    {% for f in files %}
+    {% set ext = f.stored_name.rsplit('.',1)[-1]|lower %}
+    <div class="attach-card">
+      <div class="attach-thumb">
+        {% if ext in ['png','jpg','jpeg','gif','webp','bmp'] %}
+          <img src="{{ url_for('main.attachment_preview', aid=f.id) }}" alt="{{ f.filename }}" loading="lazy">
+        {% elif ext == 'pdf' %}
+          <div class="thumb-icon pdf">PDF</div>
+        {% elif ext in ['doc','docx'] %}
+          <div class="thumb-icon doc">DOC</div>
+        {% elif ext in ['xls','xlsx','csv'] %}
+          <div class="thumb-icon xls">XLS</div>
+        {% elif ext in ['zip','rar','7z'] %}
+          <div class="thumb-icon zip">ZIP</div>
+        {% else %}
+          <div class="thumb-icon other">FILE</div>
+        {% endif %}
+      </div>
+      <div class="attach-meta">
+        <div class="attach-name" title="{{ f.filename }}">{{ f.filename }}</div>
+        <div class="hint">{{ (f.size/1024)|round(1) }} KB · {{ f.created_at[:10] }}</div>
+      </div>
+      <div class="attach-actions">
+        <a href="{{ url_for('main.attachment_preview', aid=f.id) }}" target="_blank" class="btn btn-sm">预览</a>
+        <a href="{{ url_for('main.attachment_download', aid=f.id) }}" class="btn btn-sm">下载</a>
+        <form method="post" action="{{ url_for('main.attachment_delete', aid=f.id) }}" onsubmit="return confirm('删除该附件？')" style="display:inline">
+          <button class="btn btn-sm btn-danger">删</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty">暂无附件，上传后可在图片/PDF 直接预览</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,23 +1,38 @@
 {% extends "base.html" %}
 {% block title %}保单 - {{ app_name }}{% endblock %}
-{% block crumb %}保单列表{% endblock %}
+{% block crumb %}保单管理{% endblock %}
 {% block content %}
+<div class="cards compact">
+  <div class="card"><div class="label">保单数量</div><div class="value">{{ rows|length }}</div></div>
+  <div class="card green"><div class="label">保额合计</div><div class="value">¥{{ total_coverage|money }}</div></div>
+  <div class="card amber"><div class="label">保费合计</div><div class="value">¥{{ total_premium|money }}</div></div>
+</div>
+<div class="toolbar">
+  <a href="{{ url_for('main.insurance_form') }}" class="btn btn-primary">＋ 新增保单</a>
+  <span class="hint">保单独立管理，不计入存款理财与资产负债统计</span>
+</div>
 <div class="panel">
-  <h2>🛡️ 保单列表 <span class="hint">共 {{ rows|length }} 条</span></h2>
-  <div class="tbl-wrap"><table>
-    <thead><tr><th>序号</th><th>姓名</th><th>保险公司</th><th>产品名称</th><th class="num">保额</th><th class="num">缴费</th><th>生效日</th><th>有效期</th><th>渠道</th><th>电话</th><th>保单号</th><th>备注</th></tr></thead>
+  <div class="tbl-wrap"><table class="sortable">
+    <thead><tr><th>姓名</th><th>保险公司</th><th>产品名称</th><th class="num">保额</th><th class="num">保费</th><th>生效日</th><th>有效期</th><th>渠道</th><th>电话</th><th>保单号</th><th class="nosort">操作</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
-        <td>{{ r.seq or '' }}</td><td>{{ r.name or '' }}</td><td>{{ r.company or '' }}</td>
-        <td title="{{ r.product }}">{{ (r.product or '')[:22] }}</td>
-        <td class="num">{{ r.coverage|money }}</td>
-        <td class="num">{{ r.premium|money }}</td>
-        <td>{{ r.start_date or '' }}</td><td>{{ r.valid_until or '' }}</td>
-        <td>{{ r.channel or '' }}</td><td>{{ r.phone or '' }}</td>
-        <td>{{ r.policy_no or '' }}</td><td>{{ (r.note or '')[:16] }}</td>
+        <td data-label="姓名">{{ r.name or '' }}</td>
+        <td data-label="保险公司">{{ r.company or '' }}</td>
+        <td data-label="产品" title="{{ r.product }}">{{ (r.product or '')[:20] }}</td>
+        <td class="num" data-label="保额" data-val="{{ r.coverage or 0 }}">{{ r.coverage|money }}</td>
+        <td class="num" data-label="保费" data-val="{{ r.premium or 0 }}">{{ r.premium|money }}</td>
+        <td data-label="生效日">{{ r.start_date or '' }}</td>
+        <td data-label="有效期">{{ r.valid_until or '' }}</td>
+        <td data-label="渠道">{{ r.channel or '' }}</td>
+        <td data-label="电话">{{ r.phone or '' }}</td>
+        <td data-label="保单号">{{ r.policy_no or '' }}</td>
+        <td class="nosort" data-label="操作">
+          <a href="{{ url_for('main.insurance_form', iid=r.id) }}" class="btn btn-sm">编辑</a>
+          <form method="post" action="{{ url_for('main.insurance_delete', iid=r.id) }}" style="display:inline" onsubmit="return confirm('确定删除此保单？')"><button class="btn btn-sm btn-danger">删</button></form>
+        </td>
       </tr>
-    {% else %}<tr><td colspan="12" class="empty">暂无保单数据</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="11" class="empty">暂无保单，点击“新增保单”开始录入</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </div>

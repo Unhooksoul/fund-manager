@@ -1,5 +1,6 @@
-"""登录认证：会话、密码校验、路由保护、修改密码。"""
+"""登录认证：会话、失败限流锁定、会话超时、密码强度、路由保护。"""
 import functools
+import re
 from datetime import datetime
 
 from flask import (Blueprint, flash, g, redirect, render_template, request,
@@ -10,9 +11,8 @@ from . import db
 
 bp = Blueprint("auth", __name__)
 
-# 无需登录即可访问的路径
-PUBLIC_ENDPOINTS = {"auth.login", "auth.static"}
-PUBLIC_PATHS = ("/login", "/static/")
+PUBLIC_ENDPOINTS = {"auth.login", "auth.static", "main.branding_logo", "main.favicon"}
+PUBLIC_PATHS = ("/login", "/static/", "/branding/", "/favicon")
 
 
 def current_user():
@@ -40,16 +40,43 @@ def login_required(view):
     return wrapped
 
 
+def password_ok(password):
+    """密码强度：至少 8 位，且同时包含字母和数字。返回 (是否通过, 提示)。"""
+    if len(password) < 8:
+        return False, "密码至少 8 位"
+    if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        return False, "密码需同时包含字母和数字"
+    return True, ""
+
+
 def install_guard(app):
-    """全局请求守卫：未登录跳转登录页。"""
+    """全局请求守卫：未登录跳转登录页；已登录会话超时校验。"""
     @app.before_request
     def _guard():
-        from flask import request as req
+        from flask import request as req, current_app
         path = req.path
         if path.startswith(PUBLIC_PATHS) or req.endpoint in PUBLIC_ENDPOINTS:
             return None
         if not session.get("user_id"):
             return redirect(url_for("auth.login", next=path))
+        # 会话空闲超时
+        conn = db.connect(current_app.config["DB_PATH"])
+        try:
+            timeout = int(db.get_setting(conn, "session_timeout_min", "120") or 120)
+        except (ValueError, TypeError):
+            timeout = 120
+        finally:
+            conn.close()
+        now = datetime.now()
+        last = session.get("last_active")
+        if last:
+            try:
+                if (now - datetime.fromisoformat(last)).total_seconds() > timeout * 60:
+                    session.clear()
+                    return redirect(url_for("auth.login", next=path))
+            except ValueError:
+                pass
+        session["last_active"] = now.isoformat()
         return None
 
 
@@ -63,20 +90,33 @@ def login():
         password = request.form.get("password", "")
         conn = db.connect(current_db_path())
         try:
-            user = conn.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
-            if user and check_password_hash(user["password_hash"], password):
-                session.clear()
-                session["user_id"] = user["id"]
-                session["username"] = user["username"]
-                conn.execute("UPDATE users SET last_login=? WHERE id=?",
-                             (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user["id"]))
-                db.log_op(conn, user["username"], "登录", "登录成功")
-                nxt = request.form.get("next") or request.args.get("next") or url_for("main.dashboard")
-                if not nxt.startswith("/"):
-                    nxt = url_for("main.dashboard")
-                return redirect(nxt)
-            error = "用户名或密码错误"
-            db.log_op(conn, username or "-", "登录失败", request.remote_addr or "")
+            max_fail = int(db.get_setting(conn, "login_max_fail", "5") or 5)
+            fails = db.recent_fail_count(conn, username, window_min=15)
+            if fails >= max_fail:
+                error = "尝试次数过多，请 15 分钟后再试"
+                db.log_op(conn, username or "-", "登录锁定", request.remote_addr or "")
+            else:
+                user = conn.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+                if user and check_password_hash(user["password_hash"], password):
+                    db.log_login_attempt(conn, username, request.remote_addr, True)
+                    session.clear()
+                    session["user_id"] = user["id"]
+                    session["username"] = user["username"]
+                    session["last_active"] = datetime.now().isoformat()
+                    session.permanent = True
+                    conn.execute("UPDATE users SET last_login=? WHERE id=?",
+                                 (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user["id"]))
+                    db.log_op(conn, user["username"], "登录", "登录成功")
+                    nxt = request.form.get("next") or request.args.get("next") or url_for("main.dashboard")
+                    if not nxt.startswith("/") or nxt.startswith("//"):
+                        nxt = url_for("main.dashboard")
+                    return redirect(nxt)
+                db.log_login_attempt(conn, username, request.remote_addr, False)
+                db.log_op(conn, username or "-", "登录失败", "IP " + (request.remote_addr or ""))
+                remain = max_fail - fails - 1
+                error = "用户名或密码错误"
+                if remain > 0:
+                    error += "（还可尝试 {} 次）".format(remain)
         finally:
             conn.close()
     return render_template("login.html", error=error,
@@ -103,10 +143,13 @@ def change_password():
     old = request.form.get("old_password", "")
     new = request.form.get("new_password", "")
     confirm = request.form.get("confirm_password", "")
-    if len(new) < 6:
-        flash("新密码至少 6 位", "error")
+    ok, msg = password_ok(new)
+    if not ok:
+        flash(msg, "error")
     elif new != confirm:
         flash("两次输入的新密码不一致", "error")
+    elif new == old:
+        flash("新密码不能与原密码相同", "error")
     else:
         conn = db.connect(current_db_path())
         try:
