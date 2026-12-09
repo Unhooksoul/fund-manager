@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}导入导出 - {{ app_name }}{% endblock %}
+{% block crumb %}导入导出{% endblock %}
+{% block content %}
+<div class="panel">
+  <h2>⬆️ 从 Excel 导入存款</h2>
+  <form method="post" enctype="multipart/form-data">
+    <div class="form-grid">
+      <div class="field"><label>选择 .xlsx 文件</label><input type="file" name="file" accept=".xlsx,.xlsm" required></div>
+      <div class="field"><label>导入方式</label>
+        <select name="mode">
+          <option value="append">追加到现有数据</option>
+          <option value="replace">替换全部存款（先清空）</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">开始导入</button></div>
+  </form>
+  <div class="hint" style="margin-top:14px">
+    识别表头包含「到期日」和「本金」的工作表；字段映射：行/账户 → 账户、产品名 → 产品、到期利息 → 利息、欠账 → 本息合计、备注 → 备注。<br>
+    支持直接导入旧的《提醒2026.xlsx》。
+  </div>
+</div>
+<div class="panel">
+  <h2>⬇️ 导出 Excel</h2>
+  <p class="hint" style="margin-bottom:14px">导出全部存款明细与分档汇总，格式与旧表一致，便于备份和手工核对。</p>
+  <a href="{{ url_for('main.export_excel') }}" class="btn btn-primary">下载 Excel 备份</a>
+</div>
+{% endblock %}

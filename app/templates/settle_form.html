@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}到期结清 - {{ app_name }}{% endblock %}
+{% block crumb %}到期结清 / 实际利率{% endblock %}
+{% block content %}
+<div class="panel narrow">
+  <h2>✅ 结清存款并计算实际利率</h2>
+  <div class="info-box">
+    <div><span>账户</span><strong>{{ row.account or '-' }}</strong></div>
+    <div><span>产品</span><strong>{{ row.product or '-' }}</strong></div>
+    <div><span>本金</span><strong>¥{{ row.principal|money }}</strong></div>
+    <div><span>预期利息</span><strong>¥{{ row.interest|money }}</strong></div>
+    <div><span>起息日 / 到期日</span><strong>{{ row.start_date or '-' }} / {{ row.maturity_date or '-' }}</strong></div>
+  </div>
+  <form method="post" style="margin-top:18px">
+    <div class="form-grid">
+      <div class="field"><label>实际到账日期</label><input name="settled_date" type="date" value="{{ today }}" required></div>
+      <div class="field"><label>实际到账金额（¥）</label><input name="actual_total" type="number" step="0.01" placeholder="填到账总金额，自动推算利息" id="actualTotal"></div>
+      <div class="field"><label>或：实际利息（¥）</label><input name="actual_interest" type="number" step="0.01" placeholder="若填了到账金额，此项可留空" id="actualInterest"></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit" onclick="return confirm('结清后该存款将移入历史记录，确定？')">✅ 确认结清</button>
+      <a href="{{ url_for('main.deposits') }}" class="btn">取消</a>
+    </div>
+  </form>
+  <div class="hint" style="margin-top:14px">
+    实际年化利率 = 实际利息 ÷ 本金 ÷ 实际持有天数 × 365 × 100。<br>
+    实际天数优先按「到账日 − 起息日」计算，无起息日时按录入的期限天数。<br>
+    填「到账金额」或「实际利息」任一即可，到账金额优先。
+  </div>
+</div>
+{% endblock %}

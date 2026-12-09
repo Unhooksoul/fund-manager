@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e3a5f">
+<title>{% block title %}{{ app_name }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="logo">¥</span><span>{{ app_name }}</span></div>
+    <nav>
+      <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if request.endpoint=='main.dashboard' }}"><i>📊</i><span>概览</span></a>
+      <a href="{{ url_for('main.deposits') }}" class="{{ 'active' if request.endpoint in ['main.deposits','main.deposit_form','main.settle_form'] }}"><i>💰</i><span>存款管理</span></a>
+      <a href="{{ url_for('main.accounts') }}" class="{{ 'active' if request.endpoint=='main.accounts' }}"><i>🏦</i><span>账户统计</span></a>
+      <a href="{{ url_for('main.history') }}" class="{{ 'active' if request.endpoint=='main.history' }}"><i>📜</i><span>历史记录</span></a>
+      <a href="{{ url_for('main.insurance') }}" class="{{ 'active' if request.endpoint=='main.insurance' }}"><i>🛡️</i><span>保单</span></a>
+      <a href="{{ url_for('main.debts') }}" class="{{ 'active' if request.endpoint=='main.debts' }}"><i>⚠️</i><span>坏账</span></a>
+      <a href="{{ url_for('main.import_page') }}" class="{{ 'active' if request.endpoint=='main.import_page' }}"><i>📥</i><span>导入导出</span></a>
+      <a href="{{ url_for('main.settings') }}" class="{{ 'active' if request.endpoint=='main.settings' }}"><i>⚙️</i><span>设置</span></a>
+    </nav>
+    <div class="side-foot">
+      <span class="foot-user">{{ username }}</span>
+      <a href="{{ url_for('auth.logout') }}" class="logout-link">退出登录</a>
+      <small>数据本地存储 · 2026</small>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <button class="menu-btn" id="menuBtn" aria-label="菜单">☰</button>
+      <div class="crumb">{% block crumb %}首页{% endblock %}</div>
+      <div class="topbar-right"><span class="today">{{ today }}</span><span class="user-chip">{{ username }}</span></div>
+    </header>
+    <div class="content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for cat, msg in messages %}
+            <div class="alert {{ 'alert-ok' if cat=='ok' else 'alert-err' }}">{{ msg }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<div class="overlay" id="overlay"></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

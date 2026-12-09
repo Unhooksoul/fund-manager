@@ -1,0 +1,14 @@
+services:
+  fund-manager:
+    build: .
+    image: fund-manager:arm64
+    container_name: fund-manager
+    restart: unless-stopped
+    ports:
+      - "5668:8080"
+    environment:
+      TZ: Asia/Shanghai
+      SECRET_KEY: "change-me-fund-manager-2026"
+    volumes:
+      # 左侧为拾光坞 NAS 上的路径（可自定义），右侧为容器内固定路径
+      - /公共空间/docker/fund-manager/data:/data

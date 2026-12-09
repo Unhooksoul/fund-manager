@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}设置 - {{ app_name }}{% endblock %}
+{% block crumb %}设置与通知{% endblock %}
+{% block content %}
+<div class="panel">
+  <h2>⚙️ 基本设置</h2>
+  <form method="post">
+    <div class="form-grid">
+      <div class="field"><label>应用名称</label><input name="app_name" value="{{ app_name }}"></div>
+      <div class="field"><label>提醒天数（逗号分隔）</label><input name="remind_days" value="{{ remind_days }}" placeholder="30,7,1,0,-1,-7"><div class="hint">0=当天，-1=逾期1天</div></div>
+      <div class="field"><label>每日检查时间</label><input name="remind_time" type="time" value="{{ remind_time }}"></div>
+      <div class="field"><label>汇总提醒</label><label class="switch"><input type="checkbox" name="digest_enabled" {{ 'checked' if digest }}> 开启每日到期汇总</label></div>
+    </div>
+
+    <h2 style="margin-top:26px">🔔 通知渠道</h2>
+    <div class="set-grid">
+      {% for ch, c in cfg.items() %}
+      <div class="set-box">
+        <h3>{{ {'dingtalk':'钉钉','wecom':'企业微信','feishu':'飞书','email':'邮件','telegram':'Telegram'}.get(ch,ch) }}
+          <label class="switch"><input type="checkbox" name="{{ ch }}_enabled" {{ 'checked' if c.enabled }}> 启用</label></h3>
+        {% if ch == 'email' %}
+          <div class="field" style="margin-bottom:8px"><label>SMTP 主机</label><input name="email_smtp_host" value="{{ c.smtp_host or '' }}"></div>
+          <div class="row-flex">
+            <div class="field" style="flex:1"><label>端口</label><input name="email_port" value="{{ c.port or '465' }}"></div>
+            <label class="switch"><input type="checkbox" name="email_ssl" {{ 'checked' if c.ssl }}> SSL</label>
+          </div>
+          <div class="field" style="margin:8px 0"><label>发件邮箱</label><input name="email_user" value="{{ c.user or '' }}"></div>
+          <div class="field" style="margin-bottom:8px"><label>密码/授权码</label><input name="email_password" type="password" value="{{ c.password or '' }}"></div>
+          <div class="field"><label>收件人（逗号分隔）</label><input name="email_to" value="{{ c.to or '' }}"></div>
+        {% elif ch == 'telegram' %}
+          <div class="field" style="margin-bottom:8px"><label>Bot Token</label><input name="telegram_token" value="{{ c.token or '' }}"></div>
+          <div class="field"><label>Chat ID</label><input name="telegram_chat_id" value="{{ c.chat_id or '' }}"></div>
+        {% else %}
+          <div class="field"><label>Webhook 地址</label><input name="{{ ch }}_webhook" value="{{ c.webhook or '' }}" placeholder="https://..."></div>
+          {% if ch == 'dingtalk' %}<div class="field" style="margin-top:8px"><label>加签密钥（可选）</label><input name="dingtalk_secret" value="{{ c.secret or '' }}"></div>{% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">💾 保存设置</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>🔐 账号安全</h2>
+  <div class="row-flex" style="margin-bottom:12px">
+    {% for u in users %}<span class="chip">👤 {{ u.username }} · 最近登录 {{ u.last_login or '从未' }}</span>{% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('auth.change_password') }}" class="pwd-form">
+    <div class="form-grid">
+      <div class="field"><label>原密码</label><input name="old_password" type="password" required></div>
+      <div class="field"><label>新密码（至少6位）</label><input name="new_password" type="password" required></div>
+      <div class="field"><label>确认新密码</label><input name="confirm_password" type="password" required></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">修改密码</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>🧪 测试通知</h2>
+  <div class="row-flex">
+    <form method="post" action="{{ url_for('main.notify_test') }}" style="display:inline"><button class="btn">发送测试消息到全部启用渠道</button></form>
+    <form method="post" action="{{ url_for('main.notify_check_now') }}" style="display:inline"><button class="btn btn-primary">立即检查到期并推送</button></form>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>📜 推送日志 <form method="post" action="{{ url_for('main.logs_clear') }}" style="display:inline"><button class="btn btn-sm btn-danger">清空</button></form></h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>时间</th><th>渠道</th><th>状态</th><th>内容</th></tr></thead>
+    <tbody>
+    {% for l in logs %}
+      <tr><td>{{ l.sent_at }}</td><td>{{ l.channel }}</td><td><span class="badge {{ 'b-green' if l.status=='成功' else 'b-red' }}">{{ l.status[:10] }}</span></td><td title="{{ l.message }}">{{ (l.message or '')[:50] }}</td></tr>
+    {% else %}<tr><td colspan="4" class="empty">暂无推送记录</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="panel">
+  <h2>🕘 操作历史</h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>时间</th><th>用户</th><th>操作</th><th>详情</th></tr></thead>
+    <tbody>
+    {% for o in op_logs %}
+      <tr><td>{{ o.created_at }}</td><td>{{ o.username }}</td><td>{{ o.action }}</td><td>{{ (o.detail or '')[:50] }}</td></tr>
+    {% else %}<tr><td colspan="4" class="empty">暂无操作记录</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

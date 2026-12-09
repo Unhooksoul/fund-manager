@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}历史记录 - {{ app_name }}{% endblock %}
+{% block crumb %}历史资产记录{% endblock %}
+{% block content %}
+<div class="cards">
+  <div class="card"><div class="label">历史记录</div><div class="value">{{ stats.count }}</div><div class="sub">已结清 {{ stats.settled_count }} 笔</div></div>
+  <div class="card"><div class="label">历史本金</div><div class="value">¥{{ stats.total_principal|money }}</div></div>
+  <div class="card amber"><div class="label">实际利息合计</div><div class="value">¥{{ stats.total_actual_interest|money }}</div></div>
+  <div class="card green"><div class="label">平均实际利率</div><div class="value">{{ stats.avg_actual_rate if stats.avg_actual_rate is not none else '-' }}%</div></div>
+</div>
+
+{% if rate_svg %}<div class="panel"><h2>📈 预期利率 vs 实际利率</h2>{{ rate_svg|safe }}</div>{% endif %}
+
+<div class="panel">
+  <h2>📜 归档记录
+    <form method="post" action="{{ url_for('main.history_clear') }}" style="display:inline" onsubmit="return confirm('确定清空全部历史记录？此操作不可恢复！')">
+      <button class="btn btn-sm btn-danger">清空历史</button>
+    </form>
+  </h2>
+  <div class="tbl-wrap"><table class="sortable">
+    <thead><tr><th>操作</th><th>账户</th><th>产品</th><th class="num">本金</th><th class="num">预期利息</th><th class="num">实际利息</th><th class="num">实际到账</th><th class="num">实际利率%</th><th class="num">天数</th><th>结清日</th><th>归档时间</th><th class="nosort">操作</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><span class="badge {{ 'b-green' if r.action=='结清' else 'b-gray' }}">{{ r.action }}</span></td>
+        <td>{{ r.account }}</td>
+        <td title="{{ r.product }}">{{ (r.product or '-')[:20] }}</td>
+        <td class="num" data-val="{{ r.principal }}">{{ r.principal|money }}</td>
+        <td class="num" data-val="{{ r.interest }}">{{ r.interest|money }}</td>
+        <td class="num" data-val="{{ r.actual_interest }}">{{ r.actual_interest|money if r.actual_interest is not none else '-' }}</td>
+        <td class="num" data-val="{{ r.actual_total }}">{{ r.actual_total|money if r.actual_total is not none else '-' }}</td>
+        <td class="num" data-val="{{ r.actual_rate }}">{{ r.actual_rate if r.actual_rate is not none else '-' }}</td>
+        <td class="num" data-val="{{ r.actual_days }}">{{ r.actual_days or '-' }}</td>
+        <td>{{ r.settled_date or '-' }}</td>
+        <td>{{ r.archived_at }}</td>
+        <td class="nosort">
+          <form method="post" action="{{ url_for('main.history_restore', hid=r.id) }}" style="display:inline"><button class="btn btn-sm">恢复</button></form>
+          <form method="post" action="{{ url_for('main.history_delete', hid=r.id) }}" style="display:inline" onsubmit="return confirm('永久删除此条历史记录？')"><button class="btn btn-sm btn-danger">删</button></form>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="12" class="empty">暂无历史记录。结清或删除的存款会自动归档到这里。</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

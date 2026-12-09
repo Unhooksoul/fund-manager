@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}保单 - {{ app_name }}{% endblock %}
+{% block crumb %}保单列表{% endblock %}
+{% block content %}
+<div class="panel">
+  <h2>🛡️ 保单列表 <span class="hint">共 {{ rows|length }} 条</span></h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>序号</th><th>姓名</th><th>保险公司</th><th>产品名称</th><th class="num">保额</th><th class="num">缴费</th><th>生效日</th><th>有效期</th><th>渠道</th><th>电话</th><th>保单号</th><th>备注</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.seq or '' }}</td><td>{{ r.name or '' }}</td><td>{{ r.company or '' }}</td>
+        <td title="{{ r.product }}">{{ (r.product or '')[:22] }}</td>
+        <td class="num">{{ r.coverage|money }}</td>
+        <td class="num">{{ r.premium|money }}</td>
+        <td>{{ r.start_date or '' }}</td><td>{{ r.valid_until or '' }}</td>
+        <td>{{ r.channel or '' }}</td><td>{{ r.phone or '' }}</td>
+        <td>{{ r.policy_no or '' }}</td><td>{{ (r.note or '')[:16] }}</td>
+      </tr>
+    {% else %}<tr><td colspan="12" class="empty">暂无保单数据</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

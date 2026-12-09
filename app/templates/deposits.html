@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}存款管理 - {{ app_name }}{% endblock %}
+{% block crumb %}存款管理{% endblock %}
+{% block content %}
+<div class="cards compact">
+  <div class="card"><div class="label">存款笔数</div><div class="value">{{ summary.count }}</div></div>
+  <div class="card"><div class="label">本金合计</div><div class="value">¥{{ summary.total_principal|money }}</div></div>
+  <div class="card green"><div class="label">本息合计</div><div class="value">¥{{ summary.total_assets|money }}</div></div>
+  <div class="card amber"><div class="label">账户数</div><div class="value">{{ accounts|length }}</div></div>
+</div>
+
+<div class="toolbar">
+  <a href="{{ url_for('main.deposit_form') }}" class="btn btn-primary">＋ 新增存款</a>
+  <form method="post" action="{{ url_for('main.deposits_recalc') }}" style="display:inline" onsubmit="return confirm('按本金/年利率/期限重算利息，将覆盖手填利息，确定继续？')">
+    <button class="btn">🔄 按利率重算</button>
+  </form>
+  <a href="{{ url_for('main.export_excel') }}" class="btn">⬇️ 导出</a>
+  <a href="{{ url_for('main.import_page') }}" class="btn">⬆️ 导入</a>
+  <select id="accountFilter" class="filter-select" onchange="filterTable()">
+    <option value="">全部账户</option>
+    {% for a in accounts %}<option value="{{ a.account }}">{{ a.account }}</option>{% endfor %}
+  </select>
+  <input id="tableSearch" class="filter-search" placeholder="搜索产品/备注..." oninput="filterTable()">
+</div>
+
+<div class="panel">
+<div class="hint" style="margin-bottom:10px">💡 点击表头可排序；到期后将存款结清填入实际到账金额，可自动计算实际利率并归档到历史记录。</div>
+<div class="tbl-wrap"><table class="sortable" id="depositTable">
+  <thead><tr>
+    <th>账户</th><th>产品名</th><th class="num">本金</th><th class="num">利息</th>
+    <th class="num">本息合计</th><th>起息日</th><th>到期日</th><th class="num">剩余</th>
+    <th class="num">利率%</th><th>状态</th><th>备注</th><th class="nosort">操作</th>
+  </tr></thead>
+  <tbody>
+  {% for d in summary.rows %}
+    <tr data-account="{{ d.account }}">
+      <td data-label="账户">{{ d.account or '-' }}</td>
+      <td data-label="产品" title="{{ d.product }}">{{ (d.product or '-')[:26] }}</td>
+      <td class="num" data-label="本金" data-val="{{ d.principal }}">{{ d.principal|money }}</td>
+      <td class="num" data-label="利息" data-val="{{ d.interest }}">{{ d.interest|money }}</td>
+      <td class="num" data-label="本息" data-val="{{ d.total }}"><strong>{{ d.total|money }}</strong></td>
+      <td data-label="起息日">{{ d.start_date or '-' }}</td>
+      <td data-label="到期日" data-val="{{ d.maturity_date }}">{{ d.maturity_date or '-' }}</td>
+      <td class="num" data-label="剩余" data-val="{{ d.remaining if d.remaining is not none else 99999 }}">{{ d.remaining if d.remaining is not none else '-' }}</td>
+      <td class="num" data-label="利率" data-val="{{ d.rate }}">{{ d.rate or '-' }}</td>
+      <td data-label="状态"><span class="badge {{ 'b-red' if d.remaining is not none and d.remaining<0 else ('b-amber' if d.remaining is not none and d.remaining<=30 else 'b-green') }}">{{ d.status }}</span></td>
+      <td data-label="备注" title="{{ d.note }}">{{ (d.note or '')[:16] }}</td>
+      <td class="nosort" data-label="操作">
+        <a href="{{ url_for('main.settle_form', dep_id=d.id) }}" class="btn btn-sm btn-settle" title="结清并计算实际利率">结清</a>
+        <a href="{{ url_for('main.deposit_form', dep_id=d.id) }}" class="btn btn-sm">编辑</a>
+        <form method="post" action="{{ url_for('main.deposit_delete', dep_id=d.id) }}" style="display:inline" onsubmit="return confirm('删除后移入历史记录，可恢复。确定？')">
+          <button class="btn btn-sm btn-danger">删</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="12" class="empty">暂无记录，点击“新增存款”开始</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+</div>
+{% endblock %}
