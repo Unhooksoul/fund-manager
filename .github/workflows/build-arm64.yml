@@ -1,12 +1,9 @@
 name: Build ARM64 Image
+
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
-
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build:
@@ -38,8 +35,8 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:arm64
+            ghcr.io/unhooksoul/fund-manager:latest
+            ghcr.io/unhooksoul/fund-manager:arm64
 
       - name: Export tar artifact
         uses: docker/build-push-action@v5
