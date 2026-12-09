@@ -140,7 +140,7 @@ def forecast_chart(points, w=680, h=280):
         if i % 2 == 0 or i == n - 1:
             svg.append('<text x="{:.1f}" y="{}" font-size="9" fill="var(--muted)" text-anchor="middle">{}</text>'
                        .format(x, h - 16, p["month"][2:]))
-    poly = " ".join("{:.1f},{:.1f}".format(x, y) for x, y in line_pts)
+    poly = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in line_pts)
     svg.append('<polyline points="{}" fill="none" stroke="#f59e0b" stroke-width="2.5"/>'.format(poly))
     for x, y in line_pts:
         svg.append('<circle cx="{:.1f}" cy="{:.1f}" r="2.5" fill="#f59e0b"/>'.format(x, y))
@@ -208,8 +208,8 @@ def growth_projection_chart(current_assets, annual_rate, years=5, w=640, h=240):
                    .format(x, yy - 8, _fmt(v)))
         svg.append('<text x="{:.1f}" y="{}" font-size="10" fill="var(--muted)" text-anchor="middle">{}年后</text>'
                    .format(x, h - 8, y))
-    poly = " ".join("{:.1f},{:.1f}".format(x, y) for x, y in coords)
-    area = "{} L {:.1f} {} L {:.1f} {} Z".format(poly, coords[-1][0], pad_t + plot_h, coords[0][0], pad_t + plot_h)
+    poly = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in coords)
+    area = "{} {:.1f} {:.1f} {:.1f} {:.1f}".format(poly, coords[-1][0], pad_t + plot_h, coords[0][0], pad_t + plot_h)
     svg.append('<polygon points="{}" fill="var(--fill)" opacity="0.6"/>'.format(area))
     svg.append('<polyline points="{}" fill="none" stroke="#8b5cf6" stroke-width="2.5"/>'.format(poly))
     svg.append('<text x="{}" y="14" font-size="11" fill="var(--muted)">按年化 {:.2f}% 复利预测</text>'.format(pad_l, annual_rate))

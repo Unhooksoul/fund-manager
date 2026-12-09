@@ -58,10 +58,23 @@ def create_app():
         data = resp.get_data()
         if len(data) < 800:
             return resp
-        resp.set_data(gzip.compress(data, 6))
+        compressed = gzip.compress(data, 4)
+        resp.set_data(compressed)
         resp.headers["Content-Encoding"] = "gzip"
-        resp.headers["Content-Length"] = str(len(resp.get_data()))
+        resp.headers["Content-Length"] = str(len(compressed))
         resp.headers.add("Vary", "Accept-Encoding")
+        return resp
+
+    @app.after_request
+    def _cache_static(resp):
+        """静态资源加缓存头，减少重复下载（拾光坞弱性能设备提速关键）。"""
+        from flask import request as req
+        if req.path.startswith("/static/"):
+            resp.headers["Cache-Control"] = "public, max-age=86400"
+        elif req.path == "/favicon.ico" or req.path == "/branding/logo":
+            resp.headers["Cache-Control"] = "public, max-age=3600"
+        else:
+            resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 
     auth.install_guard(app)
