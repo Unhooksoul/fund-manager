@@ -706,8 +706,26 @@ def notify_test():
 @login_required
 def notify_check_now():
     from flask import current_app
-    count = scheduler.run_check(current_app._get_current_object())
-    flash("检查完成，发现 {} 条需提醒记录".format(count), "ok")
+    res = scheduler.run_check(current_app._get_current_object())
+    count = res.get("count", 0)
+    if count == 0:
+        near = res.get("nearest")
+        if near:
+            flash("检查完成：未来 {} 天内没有到期记录，最近一笔还有 {} 天到期（{} {}）".format(
+                res.get("future", 30), near[0],
+                near[1].get("account") or "", (near[1].get("product") or "")[:20]), "ok")
+        else:
+            flash("检查完成：没有可提醒的到期记录（存款列表为空或均无到期日）", "ok")
+        return redirect(url_for("main.settings"))
+    results = res.get("results") or []
+    if not results:
+        flash("命中 {} 条到期记录，但没有已启用的通知渠道，未推送".format(count), "error")
+    else:
+        for name, status, detail in results:
+            flash("{}：{}{}".format(name, status,
+                                    "（" + detail + "）" if status == "失败" else ""),
+                  "ok" if status == "成功" else "error")
+    flash("检查完成，共 {} 条到期记录已尝试推送".format(count), "ok")
     return redirect(url_for("main.settings"))
 
 

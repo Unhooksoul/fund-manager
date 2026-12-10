@@ -71,9 +71,16 @@ def pie_chart(items, title="资产占比", w=420, h=260):
 
 
 def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
-    """纵向柱状图。items: [(label, value)]"""
+    """柱状图。items: [(label, value)]
+
+    条目较多（>=7）或标签较长时自动切换为横向条形图，名称完整显示不再重叠。
+    """
     if not items:
         return _empty(title or "柱状图", w, h)
+    labels = [str(lb) for lb, _ in items]
+    horizontal = len(items) >= 7 or max(len(x) for x in labels) > 8
+    if horizontal:
+        return _hbar_chart(items, title, w, h, value_fmt, color)
     pad_l, pad_r, pad_t, pad_b = 52, 12, 34, 46
     plot_w, plot_h = w - pad_l - pad_r, h - pad_t - pad_b
     max_v = max(v for _, v in items) or 1
@@ -106,6 +113,59 @@ def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
     if title:
         svg.append('<text x="{}" y="16" font-size="12" font-weight="600" fill="var(--ink)">{}</text>'
                    .format(pad_l, escape(title)))
+    svg.append("</svg>")
+    return "".join(svg)
+
+
+def _hbar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
+    """横向条形图：适合条目多、名称长的场景，左侧完整显示名称。"""
+    n = len(items)
+    # 展示名：过长截断，括号未闭合时回退到括号前
+    disp = []
+    for lb, _ in items:
+        s = str(lb)
+        if len(s) > 14:
+            cut = s[:13]
+            if cut.count("（") > cut.count("）"):
+                cut = cut.split("（")[0]
+            elif cut.count("(") > cut.count(")"):
+                cut = cut.split("(")[0]
+            s = cut.rstrip(" （(") + "…"
+        disp.append(s)
+    # 左侧留白随最长名称自适应，避免文字被裁
+    label_w = max((len(s) for s in disp), default=4) * 12 + 18
+    pad_l = int(min(max(110, label_w), w * 0.42))
+    pad_r, pad_t, pad_b = 64, 34, 14
+    # 每条至少 26px 高，保证名称不挤在一起
+    h = max(h, n * 26 + pad_t + pad_b)
+    plot_w = w - pad_l - pad_r
+    plot_h = h - pad_t - pad_b
+    max_v = max((v for _, v in items), default=0) or 1
+    svg = [_svg_open(w, h)]
+    # 竖向网格线
+    for i in range(5):
+        x = pad_l + plot_w * i / 4
+        val = max_v * i / 4
+        svg.append('<line x1="{:.1f}" y1="{}" x2="{:.1f}" y2="{}" stroke="var(--line)"/>'.format(x, pad_t, x, pad_t + plot_h))
+        svg.append('<text x="{:.1f}" y="{}" font-size="10" fill="var(--muted-2)" text-anchor="middle">{}</text>'
+                   .format(x, pad_t - 8, (value_fmt or _fmt)(val)))
+    row = plot_h / n
+    bh = min(row * 0.62, 22)
+    for i, (label, value) in enumerate(items):
+        cy = pad_t + row * i + row / 2
+        bw = plot_w * value / max_v
+        fill = color if not isinstance(color, list) else color[i % len(color)]
+        svg.append('<rect x="{}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="3" fill="{}">'
+                   '<title>{}: {}</title></rect>'.format(
+                       pad_l, cy - bh / 2, max(bw, 1), bh, fill,
+                       escape(str(label)), (value_fmt or _fmt)(value)))
+        svg.append('<text x="{}" y="{:.1f}" font-size="11" fill="var(--ink)" text-anchor="end">{}</text>'
+                   .format(pad_l - 8, cy + 4, escape(disp[i])))
+        svg.append('<text x="{:.1f}" y="{:.1f}" font-size="10" fill="var(--muted)">{}</text>'
+                   .format(pad_l + bw + 6, cy + 4, (value_fmt or _fmt)(value)))
+    if title:
+        svg.append('<text x="{}" y="16" font-size="12" font-weight="600" fill="var(--ink)">{}</text>'
+                   .format(8, escape(title)))
     svg.append("</svg>")
     return "".join(svg)
 

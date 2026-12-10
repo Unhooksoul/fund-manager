@@ -80,11 +80,18 @@ def enrich(row, today=None):
 
 def by_product(rows, today=None):
     """按产品名维度统计（用于资产结构）；同一账户多笔同类会各自成项。"""
+    import re
     groups = defaultdict(lambda: {"count": 0, "principal": 0.0, "interest": 0.0, "total": 0.0})
     for d in (enrich(r, today) for r in rows):
-        raw_name = (d.get("product") or d.get("category") or "其他").strip()
-        # 产品名过长时截断，便于图表展示
-        key = raw_name[:10] if raw_name else "其他"
+        raw_name = (d.get("product") or "").strip()
+        if not raw_name:
+            cat = (d.get("category") or "").strip()
+            raw_name = cat if cat and cat != "存款" else "未分类"
+        # 去掉卡号等长数字、压缩空白，保留可读的产品名
+        raw_name = re.sub(r"\d{8,}", "", raw_name)
+        raw_name = re.sub(r"\s+", " ", raw_name).strip(" -")
+        # 名称过长时截断，便于图表展示（图表会再做括号友好的省略）
+        key = raw_name[:20] if raw_name else "未分类"
         g = groups[key]
         g["count"] += 1
         g["principal"] += float(d["principal"] or 0)
