@@ -225,6 +225,11 @@
     });
     if (accountSel) accountSel.addEventListener('change', applyFilters);
 
+    // 支持从总览跳转时带 ?q= 预填搜索（账户/月份/产品下钻）
+    try {
+      var urlQ = new URLSearchParams(window.location.search).get('q');
+      if (urlQ && searchInput) { searchInput.value = urlQ; }
+    } catch (e) {}
     applyFilters();
   }
 
@@ -261,13 +266,81 @@
     renderDiscount(discountSel.value || '__all__');
   }
 
-  /* ---------- 图表点击放大（所有页面通用） ---------- */
+  /* ---------- 图表下钻关联 + 点击放大 ---------- */
   (function () {
     var box = document.getElementById('chartLightbox');
-    if (!box) return;
     var titleEl = document.getElementById('lightboxTitle');
     var chartEl = document.getElementById('lightboxChart');
     var lastFocus = null;
+
+    // === 关联明细 ===
+    var drillPanel = document.getElementById('drillPanel');
+    var drillDataEl = document.getElementById('drillData');
+    var allRows = [];
+    if (drillDataEl) { try { allRows = JSON.parse(drillDataEl.textContent) || []; } catch (e) { allRows = []; } }
+    var fmt = function (n) { return Number(n || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); };
+    var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+    var DIM = {
+      account: {label:'账户', match: function(r,k){ return r.account === k; }},
+      product: {label:'产品', match: function(r,k){ var p = r.product || ''; return p === k || p.indexOf(k) === 0 || k.indexOf(p) === 0; }},
+      month:   {label:'月份', match: function(r,k){ return r.month === k; }},
+      tier:    {label:'档位', match: function(r,k){ return r.tier === k; }},
+    };
+    function drill(field, key) {
+      if (!drillPanel || !DIM[field]) return false;
+      var dim = DIM[field];
+      var rows = allRows.filter(function (r) { return dim.match(r, key); });
+      if (!rows.length) return true; // 命中维度但无数据，仍关掉放大
+      var sum = function (f) { return rows.reduce(function (a, r) { return a + Number(r[f] || 0); }, 0); };
+      var title = document.getElementById('drillTitle');
+      var desc = document.getElementById('drillDesc');
+      var stats = document.getElementById('drillStats');
+      var tbody = document.getElementById('drillBody');
+      var more = document.getElementById('drillMore');
+      if (title) title.textContent = dim.label + '：' + key;
+      if (desc) desc.textContent = '以下 ' + rows.length + ' 笔存款构成了图表中的这个数据点，可直接查看明细。';
+      if (stats) {
+        stats.innerHTML = ''
+          + '<div><span>笔数</span><b>' + rows.length + '</b></div>'
+          + '<div><span>本金合计</span><b>¥' + fmt(sum('principal')) + '</b></div>'
+          + '<div><span>利息合计</span><b class="c-amber">¥' + fmt(sum('interest')) + '</b></div>'
+          + '<div><span>本息合计</span><b class="c-blue">¥' + fmt(sum('total')) + '</b></div>';
+      }
+      if (tbody) {
+        rows.sort(function (a, b) { return (a.maturity_date || '').localeCompare(b.maturity_date || ''); });
+        tbody.innerHTML = rows.map(function (r) {
+          var rem = r.remaining;
+          var badge = rem == null ? '<span class="badge b-gray">无日期</span>'
+            : '<span class="badge ' + (rem < 0 ? 'b-red' : (rem <= 30 ? 'b-amber' : 'b-green')) + '">' + rem + ' 天</span>';
+          return '<tr>'
+            + '<td data-label="账户">' + esc(r.account) + '</td>'
+            + '<td data-label="产品" title="' + esc(r.product) + '">' + esc((r.product || '—').slice(0, 22)) + '</td>'
+            + '<td class="num" data-label="本金">' + fmt(r.principal) + '</td>'
+            + '<td class="num" data-label="利息">' + fmt(r.interest) + '</td>'
+            + '<td class="num" data-label="本息"><strong>' + fmt(r.total) + '</strong></td>'
+            + '<td data-label="到期日">' + esc(r.maturity_date) + '</td>'
+            + '<td class="num" data-label="剩余">' + badge + '</td>'
+            + '</tr>';
+        }).join('');
+      }
+      if (more) {
+        var q = encodeURIComponent(key);
+        more.href = '/deposits?q=' + q;
+      }
+      drillPanel.hidden = false;
+      drillPanel.scrollIntoView({behavior:'smooth', block:'start'});
+      return true;
+    }
+    var closeBtn = document.getElementById('drillClose');
+    if (closeBtn) closeBtn.addEventListener('click', function () { drillPanel.hidden = true; });
+    // 表格行也可点
+    document.addEventListener('click', function (e) {
+      var row = e.target.closest('.drill-row');
+      if (row) { drill(row.getAttribute('data-drill'), row.getAttribute('data-key')); return; }
+    });
+
+    // === 图表放大（非下钻区域） ===
+    if (!box) return;
     function openChart(svg) {
       if (!svg || !titleEl || !chartEl) return;
       lastFocus = document.activeElement;
@@ -296,13 +369,15 @@
       document.body.style.overflow = '';
       if (lastFocus && lastFocus.focus) lastFocus.focus();
     }
-    // 事件委托：点击面板/图表盒内的 SVG 即放大
     document.addEventListener('click', function (e) {
       if (e.target.closest('#chartLightbox')) return;
+      if (e.target.closest('.drill-row')) return;
       var svg = e.target.closest('svg');
-      if (!svg) return;
-      if (!svg.closest('.panel, .chart-box')) return;
+      if (!svg || !svg.closest('.panel, .chart-box')) return;
       if (svg.closest('.logo, .brand')) return;
+      // 命中可下钻元素：显示关联明细；否则放大整图
+      var hit = e.target.closest('[data-drill]');
+      if (hit && drill(hit.getAttribute('data-drill'), hit.getAttribute('data-key'))) return;
       openChart(svg);
     });
     box.addEventListener('click', function (e) {

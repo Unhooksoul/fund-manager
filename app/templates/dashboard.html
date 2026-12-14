@@ -3,40 +3,56 @@
 {% block crumb %}资产总览{% endblock %}
 {% block content %}
 
-<!-- 核心数字：本金优先 -->
-<section class="metrics">
-  <div class="metric metric-lead">
+<!-- 概览数据：供图表下钻关联使用 -->
+<script type="application/json" id="drillData">{{ drill_rows|tojson }}</script>
+
+<!-- ① 核心指标 -->
+<section class="overview-head">
+  <div class="metric-main">
     <span class="metric-label">本金总额</span>
     <strong class="metric-value">¥{{ summary.total_principal|money }}</strong>
     <span class="metric-foot">{{ summary.count }} 笔 · {{ accounts|length }} 个账户</span>
   </div>
-  <div class="metric">
-    <span class="metric-label">本息合计</span>
-    <strong class="metric-value">¥{{ summary.total_assets|money }}</strong>
-    <span class="metric-foot">含到期利息 ¥{{ summary.total_interest|money }}</span>
-  </div>
-  <div class="metric">
-    <span class="metric-label">30 天内到期本金</span>
-    <strong class="metric-value">¥{{ due30_amt|money }}</strong>
-    <span class="metric-foot">{{ due30_cnt }} 笔 · 90 天内 {{ due90_cnt }} 笔</span>
+  <div class="metric-side">
+    <div><span>本息合计</span><b>¥{{ summary.total_assets|money }}</b></div>
+    <div><span>到期利息</span><b class="c-amber">¥{{ summary.total_interest|money }}</b></div>
+    <div><span>总平均利率</span><b class="c-blue">{{ avg_rates.overall }}%</b></div>
+    <div><span>30天内到期</span><b>¥{{ due30_amt|money }}</b></div>
   </div>
 </section>
 
+<!-- ② 关联明细面板：点击图表元素后显示构成明细 -->
+<div class="drill-panel" id="drillPanel" hidden>
+  <div class="drill-head">
+    <div>
+      <span class="drill-kicker">关联明细</span>
+      <h2 id="drillTitle">—</h2>
+      <p class="panel-desc" id="drillDesc"></p>
+    </div>
+    <button class="btn btn-sm" id="drillClose" type="button">关闭 ✕</button>
+  </div>
+  <div class="stat-strip" id="drillStats"></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>账户</th><th>产品</th><th class="num">本金</th><th class="num">利息</th><th class="num">本息</th><th>到期日</th><th class="num">剩余</th></tr></thead>
+    <tbody id="drillBody"></tbody>
+  </table></div>
+  <div class="drill-foot"><a id="drillMore" class="btn btn-sm" href="{{ url_for('main.deposits') }}">在存款理财中查看 →</a></div>
+</div>
+
 <nav class="tabs" data-group="dash" aria-label="总览分区">
   <button class="active" data-target="pane-discount">本金折现</button>
-  <button data-target="pane-accounts">账户本金</button>
-  <button data-target="pane-structure">结构分布</button>
-  <button data-target="pane-forecast">到期预测</button>
+  <button data-target="pane-structure">账户结构</button>
+  <button data-target="pane-forecast">到期分布</button>
   <button data-target="pane-eval">收益评估</button>
 </nav>
 
-<!-- 1. 本金折现趋势（核心分析） -->
+<!-- ③ 本金折现趋势 -->
 <div class="tab-pane active" id="pane-discount" data-pane-group="dash">
   <div class="panel">
     <div class="panel-head">
       <div>
         <h2>本金折现趋势</h2>
-        <p class="panel-desc">按到期月把本金折现到今天，比较名义金额与实际时间价值。折现率 <b>{{ discount_rate }}%</b>/年，可在设置中调整。</p>
+        <p class="panel-desc">按到期月把本金折现到今天，比较名义金额与实际时间价值。折现率 <b>{{ discount_rate }}%</b>/年。<b>点击图中柱子</b>可查看该月到期的存款明细。</p>
       </div>
       <label class="inline-pick">视角
         <select id="discountAccount" class="filter-select">
@@ -45,54 +61,48 @@
         </select>
       </label>
     </div>
-
     <div class="swipe-hint">左右滑动查看完整趋势 →</div>
-    <div id="discountChartBox" class="chart-box">
-      {{ discount_svg|safe }}
-    </div>
+    <div id="discountChartBox" class="chart-box">{{ discount_svg|safe }}</div>
     <div id="discountViews" hidden>
-      {% for name, svg in discount_svgs.items() %}
-      <template data-view="{{ name }}">{{ svg|safe }}</template>
-      {% endfor %}
+      {% for name, svg in discount_svgs.items() %}<template data-view="{{ name }}">{{ svg|safe }}</template>{% endfor %}
     </div>
-    <script type="application/json" id="discountData">
-      {{ discount_views|tojson }}
-    </script>
-
+    <script type="application/json" id="discountData">{{ discount_views|tojson }}</script>
     <div class="stat-strip">
       <div><span>名义本金</span><b>¥{{ discount_all.total_nominal|money }}</b></div>
       <div><span>折现价值</span><b class="c-green">¥{{ discount_all.total_discounted|money }}</b></div>
       <div><span>时间折损</span><b class="c-amber">¥{{ discount_all.loss|money }}</b></div>
       <div><span>折现率</span><b>{{ discount_rate }}%</b></div>
     </div>
-    <p class="footnote" id="discountHint">折现价值 = 各笔本金 ÷ (1+折现率)^(剩余天数/365)。折损越大，说明资金回笼越靠后；已到期本金按面值计入。</p>
-
+    <p class="footnote">折现价值 = 各笔本金 ÷ (1+折现率)^(剩余天数/365)；已到期本金按面值计入。</p>
     <details class="fold">
       <summary>月度折现明细</summary>
-      <div class="fold-body">
-        <div class="tbl-wrap"><table class="sortable">
-          <thead><tr><th>月份</th><th class="num">到期笔数</th><th class="num">当月本金</th><th class="num">累计本金</th><th class="num">累计折现</th></tr></thead>
-          <tbody>
-          {% for p in discount_all.points %}
-            <tr><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.nominal|money }}</td><td class="num">{{ p.cum_nominal|money }}</td><td class="num">{{ p.cum_discounted|money }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table></div>
-      </div>
+      <div class="fold-body"><div class="tbl-wrap"><table class="sortable">
+        <thead><tr><th>月份</th><th class="num">到期笔数</th><th class="num">当月本金</th><th class="num">累计本金</th><th class="num">累计折现</th></tr></thead>
+        <tbody>{% for p in discount_all.points %}
+          <tr class="drill-row" data-drill="month" data-key="{{ p.month }}"><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.nominal|money }}</td><td class="num">{{ p.cum_nominal|money }}</td><td class="num">{{ p.cum_discounted|money }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div></div>
     </details>
   </div>
 </div>
 
-<!-- 2. 账户本金（原账户统计并入） -->
-<div class="tab-pane" id="pane-accounts" data-pane-group="dash">
+<!-- ④ 账户结构 -->
+<div class="tab-pane" id="pane-structure" data-pane-group="dash">
+  <div class="chart-grid">
+    <div class="panel chart-panel"><h2>各账户本金</h2>{{ principal_bar|safe }}</div>
+    <div class="panel chart-panel"><h2>账户资产占比</h2>{{ pie|safe }}</div>
+  </div>
+  <div class="chart-grid">
+    <div class="panel chart-panel"><h2>各账户到期利息</h2>{{ interest_bar|safe }}</div>
+    <div class="panel chart-panel"><h2>资产结构（按产品）</h2>{{ product_bar|safe }}</div>
+  </div>
   <div class="panel">
-    <div class="panel-head"><div><h2>账户本金明细</h2><p class="panel-desc">按账户归集本金，可点击表头排序。</p></div></div>
+    <div class="panel-head"><h2>账户本金明细</h2><span class="hint">点击账户名或图表查看该账户的存款</span></div>
     <div class="tbl-wrap"><table class="sortable">
       <thead><tr><th>账户</th><th class="num">笔数</th><th class="num">本金</th><th class="num">占比</th><th class="num">平均利率</th><th class="num">到期利息</th><th class="num">本息合计</th><th class="num">90天内到期</th></tr></thead>
-      <tbody>
-      {% for g in accounts %}
-        <tr>
-          <td data-label="账户"><strong>{{ g.account }}</strong></td>
+      <tbody>{% for g in accounts %}
+        <tr class="drill-row" data-drill="account" data-key="{{ g.account }}">
+          <td data-label="账户"><strong class="cell-link">{{ g.account }}</strong></td>
           <td class="num" data-label="笔数" data-val="{{ g.count }}">{{ g.count }}</td>
           <td class="num" data-label="本金" data-val="{{ g.principal }}"><strong>{{ g.principal|money }}</strong></td>
           <td class="num" data-label="占比" data-val="{{ g.share }}"><div class="progress"><span style="width:{{ g.share if g.share<100 else 100 }}%"></span></div>{{ g.share }}%</td>
@@ -101,63 +111,38 @@
           <td class="num" data-label="本息" data-val="{{ g.total }}">{{ g.total|money }}</td>
           <td class="num" data-label="90天内到期" data-val="{{ g.expiring }}">{{ g.expiring }}</td>
         </tr>
-      {% else %}<tr><td colspan="8" class="empty">暂无数据</td></tr>{% endfor %}
-      </tbody>
+      {% else %}<tr><td colspan="8" class="empty">暂无数据</td></tr>{% endfor %}</tbody>
     </table></div>
   </div>
 </div>
 
-<!-- 3. 结构分布 -->
-<div class="tab-pane" id="pane-structure" data-pane-group="dash">
-  <div class="chart-grid">
-    <div class="panel chart-panel"><h2>各账户本金</h2>{{ principal_bar|safe }}</div>
-    <div class="panel chart-panel"><h2>各账户到期利息</h2>{{ interest_bar|safe }}</div>
-  </div>
-  <div class="chart-grid">
-    <div class="panel chart-panel"><h2>账户资产占比</h2>{{ pie|safe }}</div>
-    <div class="panel chart-panel"><h2>到期分档资金</h2>{{ tier_bar|safe }}</div>
-  </div>
-  <div class="panel">
-    <h2>资产结构（按产品）</h2>
-    {{ product_bar|safe }}
-    <details class="fold">
-      <summary>产品明细表</summary>
-      <div class="fold-body"><div class="tbl-wrap"><table class="sortable">
-        <thead><tr><th>产品</th><th class="num">笔数</th><th class="num">本金</th><th class="num">本息合计</th><th class="num">占比</th></tr></thead>
-        <tbody>
-        {% for p in products %}
-          <tr><td data-label="产品">{{ p.name }}</td><td class="num" data-label="笔数" data-val="{{ p.count }}">{{ p.count }}</td><td class="num" data-label="本金" data-val="{{ p.principal }}">{{ p.principal|money }}</td><td class="num" data-label="本息" data-val="{{ p.total }}">{{ p.total|money }}</td><td class="num" data-label="占比" data-val="{{ p.share }}">{{ p.share }}%</td></tr>
-        {% else %}<tr><td colspan="5" class="empty">暂无数据</td></tr>{% endfor %}
-        </tbody>
-      </table></div></div>
-    </details>
-  </div>
-</div>
-
-<!-- 4. 到期预测 -->
+<!-- ⑤ 到期分布 -->
 <div class="tab-pane" id="pane-forecast" data-pane-group="dash">
   <div class="panel">
     <h2>未来 12 个月到期资金</h2>
     {{ forecast_svg|safe }}
+    <p class="footnote">点击每月柱子查看该月到期的存款明细。</p>
     <details class="fold" style="margin-top:12px">
       <summary>月度明细表</summary>
       <div class="fold-body"><div class="tbl-wrap"><table class="sortable">
         <thead><tr><th>月份</th><th class="num">到期笔数</th><th class="num">当月到账</th><th class="num">累计到账</th></tr></thead>
-        <tbody>
-        {% for p in forecast %}
-          <tr><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.amount|money }}</td><td class="num">{{ p.cumulative|money }}</td></tr>
-        {% endfor %}
-        </tbody>
+        <tbody>{% for p in forecast %}
+          <tr class="drill-row" data-drill="month" data-key="{{ p.month }}"><td>{{ p.month }}</td><td class="num">{{ p.count }}</td><td class="num">{{ p.amount|money }}</td><td class="num">{{ p.cumulative|money }}</td></tr>
+        {% endfor %}</tbody>
       </table></div></div>
     </details>
+  </div>
+  <div class="panel">
+    <h2>到期分档资金</h2>
+    {{ tier_bar|safe }}
+    <p class="footnote">点击档位柱子查看属于该档位的存款。</p>
   </div>
   <div class="panel">
     <div class="panel-head"><h2>近期到期</h2><a href="{{ url_for('main.deposits') }}" class="btn btn-sm">查看全部 →</a></div>
     {% if expiring %}
     <div class="tbl-wrap"><table class="sortable">
       <thead><tr><th>账户</th><th>产品</th><th class="num">本金</th><th class="num">本息</th><th>到期日</th><th class="num">剩余</th></tr></thead>
-      <tbody>
-      {% for d in expiring[:8] %}
+      <tbody>{% for d in expiring[:8] %}
         <tr>
           <td data-label="账户">{{ d.account }}</td>
           <td data-label="产品" title="{{ d.product }}">{{ (d.product or '-')[:20] }}</td>
@@ -166,14 +151,13 @@
           <td data-label="到期日">{{ d.maturity_date }}</td>
           <td class="num" data-label="剩余" data-val="{{ d.remaining }}"><span class="badge {{ 'b-red' if d.remaining<0 else ('b-amber' if d.remaining<=30 else 'b-green') }}">{{ d.remaining }} 天</span></td>
         </tr>
-      {% endfor %}
-      </tbody>
+      {% endfor %}</tbody>
     </table></div>
     {% else %}<div class="empty">近 90 天内无到期存款</div>{% endif %}
   </div>
 </div>
 
-<!-- 5. 收益评估 -->
+<!-- ⑥ 收益评估 -->
 <div class="tab-pane" id="pane-eval" data-pane-group="dash">
   <div class="stat-strip">
     <div><span>总平均利率</span><b class="c-blue">{{ avg_rates.overall }}%</b></div>
@@ -184,15 +168,15 @@
   <div class="panel">
     <h2>各账户平均利率</h2>
     {{ rate_bar|safe }}
-    <p class="footnote">平均利率按每笔存款的年利率算术平均计算（无利率字段时由利息、本金、期限反推），共 {{ avg_rates.count }} 笔参与。</p>
+    <p class="footnote">按每笔存款的年利率算术平均（无利率时由利息、本金、期限反推）。</p>
   </div>
   <div class="panel">
     <h2>资产增长预测（5 年）</h2>
     {{ growth_svg|safe }}
-    <p class="footnote">按总平均利率 {{ avg_rates.overall }}% 复利测算，仅供参考。{{ risk.note }}</p>
+    <p class="footnote">按总平均利率 {{ avg_rates.overall }}% 复利测算，仅供参考。</p>
   </div>
   <div class="panel">
-    <h2>评估说明</h2>
+    <div class="panel-head"><h2>集中度评估</h2><span class="badge {{ 'b-red' if risk.level=='偏高' else ('b-amber' if risk.level=='中等' else 'b-green') }}">{{ risk.level }}</span></div>
     <p class="panel-desc" style="font-size:15px;line-height:1.7">{{ risk.note or '当前资产分布较为均衡，暂无明显风险提示。' }}</p>
   </div>
 </div>

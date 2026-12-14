@@ -25,8 +25,8 @@ def _fmt(v):
     return "{:.0f}".format(v)
 
 
-def pie_chart(items, title="资产占比", w=420, h=260):
-    """items: [(label, value)] 环形饼图 + 图例。"""
+def pie_chart(items, title="资产占比", w=420, h=260, drill_field=""):
+    """items: [(label, value)] 环形饼图 + 图例。drill_field: 下钻维度（如 account/product）。"""
     total = sum(v for _, v in items if v > 0)
     if not total:
         return _empty(title, w, h)
@@ -48,8 +48,9 @@ def pie_chart(items, title="资产占比", w=420, h=260):
         d = ("M {:.2f} {:.2f} A {} {} 0 {} 1 {:.2f} {:.2f} "
              "L {:.2f} {:.2f} A {} {} 0 {} 0 {:.2f} {:.2f} Z").format(
                  x1, y1, r_out, r_out, large, x2, y2, x3, y3, r_in, r_in, large, x4, y4)
-        svg.append('<path d="{}" fill="{}" stroke="var(--panel)" stroke-width="2"><title>{}: {:.2f} ({:.1f}%)</title></path>'
-                   .format(d, _color(i), escape(str(label)), value, value / total * 100))
+        dr = (' data-drill="{}" data-key="{}"'.format(escape(drill_field), escape(str(label)))) if drill_field else ''
+        svg.append('<path d="{}" fill="{}" stroke="var(--panel)" stroke-width="2" class="drillable"{}><title>{}: {:.2f} ({:.1f}%)</title></path>'
+                   .format(d, _color(i), dr, escape(str(label)), value, value / total * 100))
         angle = a2
     svg.append('<text x="{}" y="{}" text-anchor="middle" font-size="13" fill="var(--muted)">{}</text>'
                .format(cx, cy - 4, escape(title)))
@@ -70,17 +71,18 @@ def pie_chart(items, title="资产占比", w=420, h=260):
     return "".join(svg)
 
 
-def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
+def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6", drill_field=""):
     """柱状图。items: [(label, value)]
 
     条目较多（>=7）或标签较长时自动切换为横向条形图，名称完整显示不再重叠。
+    drill_field: 下钻维度（account/product/tier/month），非空时元素可点击联动明细。
     """
     if not items:
         return _empty(title or "柱状图", w, h)
     labels = [str(lb) for lb, _ in items]
     horizontal = len(items) >= 7 or max(len(x) for x in labels) > 8
     if horizontal:
-        return _hbar_chart(items, title, w, h, value_fmt, color)
+        return _hbar_chart(items, title, w, h, value_fmt, color, drill_field)
     pad_l, pad_r, pad_t, pad_b = 52, 12, 34, 46
     plot_w, plot_h = w - pad_l - pad_r, h - pad_t - pad_b
     max_v = max(v for _, v in items) or 1
@@ -99,10 +101,14 @@ def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
         bh = plot_h * value / max_v
         x = pad_l + slot * i + (slot - bw) / 2
         y = pad_t + plot_h - bh
-        svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="3" fill="{}">'
+        dr = (' data-drill="{}" data-key="{}"'.format(escape(drill_field), escape(str(label)))) if drill_field else ''
+        cls = ' class="drillable"' if drill_field else ''
+        # 整组可点击：用透明热区覆盖柱身+数值+标签
+        svg.append('<g{}{}>'.format(cls, dr))
+        svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="3" fill="{}"{}>'
                    '<title>{}: {}</title></rect>'.format(
                        x, y, bw, bh, color if not isinstance(color, list) else color[i % len(color)],
-                       escape(str(label)), (value_fmt or _fmt)(value)))
+                       cls, escape(str(label)), (value_fmt or _fmt)(value)))
         svg.append('<text x="{:.1f}" y="{:.1f}" font-size="10" fill="var(--ink)" text-anchor="middle">{}</text>'
                    .format(x + bw / 2, y - 4, (value_fmt or _fmt)(value)))
         lb = str(label)
@@ -110,6 +116,9 @@ def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
             lb = lb[:6] + "…"
         svg.append('<text x="{:.1f}" y="{}" font-size="10" fill="var(--muted)" text-anchor="middle">{}</text>'
                    .format(pad_l + slot * i + slot / 2, h - 16, escape(lb)))
+        svg.append('<rect x="{:.1f}" y="{}" width="{:.1f}" height="{}" fill="transparent"/>'.format(
+            pad_l + slot * i, pad_t, slot, plot_h + 22))
+        svg.append('</g>')
     if title:
         svg.append('<text x="{}" y="16" font-size="12" font-weight="600" fill="var(--ink)">{}</text>'
                    .format(pad_l, escape(title)))
@@ -117,7 +126,7 @@ def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
     return "".join(svg)
 
 
-def _hbar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
+def _hbar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6", drill_field=""):
     """横向条形图：适合条目多、名称长的场景，左侧完整显示名称。"""
     n = len(items)
     # 展示名：过长截断，括号未闭合时回退到括号前
@@ -155,14 +164,20 @@ def _hbar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
         cy = pad_t + row * i + row / 2
         bw = plot_w * value / max_v
         fill = color if not isinstance(color, list) else color[i % len(color)]
-        svg.append('<rect x="{}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="3" fill="{}">'
+        dr = (' data-drill="{}" data-key="{}"'.format(escape(drill_field), escape(str(label)))) if drill_field else ''
+        cls = ' class="drillable"' if drill_field else ''
+        svg.append('<g{}{}>'.format(cls, dr))
+        svg.append('<rect x="{}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="3" fill="{}"{}>'
                    '<title>{}: {}</title></rect>'.format(
-                       pad_l, cy - bh / 2, max(bw, 1), bh, fill,
+                       pad_l, cy - bh / 2, max(bw, 1), bh, fill, cls,
                        escape(str(label)), (value_fmt or _fmt)(value)))
         svg.append('<text x="{}" y="{:.1f}" font-size="11" fill="var(--ink)" text-anchor="end">{}</text>'
                    .format(pad_l - 8, cy + 4, escape(disp[i])))
         svg.append('<text x="{:.1f}" y="{:.1f}" font-size="10" fill="var(--muted)">{}</text>'
                    .format(pad_l + bw + 6, cy + 4, (value_fmt or _fmt)(value)))
+        svg.append('<rect x="0" y="{:.1f}" width="{}" height="{:.1f}" fill="transparent"/>'.format(
+            pad_t + row * i, w, row))
+        svg.append('</g>')
     if title:
         svg.append('<text x="{}" y="16" font-size="12" font-weight="600" fill="var(--ink)">{}</text>'
                    .format(8, escape(title)))
@@ -191,10 +206,14 @@ def forecast_chart(points, w=680, h=280):
     for i, p in enumerate(points):
         x = pad_l + slot * i + slot / 2
         bh = plot_h * p["amount"] / max_v
+        svg.append('<g class="drillable" data-drill="month" data-key="{}">'.format(escape(p["month"])))
         if p["amount"] > 0:
             svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="2" fill="var(--brand)">'
                        '<title>{} 到期 {}</title></rect>'.format(
                            x - bw / 2, pad_t + plot_h - bh, bw, bh, p["month"], _fmt(p["amount"])))
+        svg.append('<rect x="{:.1f}" y="{}" width="{:.1f}" height="{}" fill="transparent"/>'.format(
+            pad_l + slot * i, pad_t, slot, plot_h + 26))
+        svg.append('</g>')
         cy = pad_t + plot_h - plot_h * p["cumulative"] / max_v
         line_pts.append((x, cy))
         if i % 2 == 0 or i == n - 1:
@@ -246,12 +265,15 @@ def discount_trend_chart(data, w=680, h=300, title=""):
     slot = plot_w / max(len(pts), 1)
     bw = min(slot * 0.5, 18)
     for i, p in enumerate(pts):
-        if p["nominal"] <= 0:
-            continue
-        bh = (plot_h * 0.32) * p["nominal"] / max_bar
-        svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="2" fill="var(--fill-2)">'
-                   '<title>{} 到期本金 {}</title></rect>'.format(
-                       X(i) - bw / 2, pad_t + plot_h - bh, bw, bh, p["month"], _fmt(p["nominal"])))
+        svg.append('<g class="drillable" data-drill="month" data-key="{}">'.format(escape(p["month"])))
+        if p["nominal"] > 0:
+            bh = (plot_h * 0.32) * p["nominal"] / max_bar
+            svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="2" fill="var(--fill-2)">'
+                       '<title>{} 到期本金 {}</title></rect>'.format(
+                           X(i) - bw / 2, pad_t + plot_h - bh, bw, bh, p["month"], _fmt(p["nominal"])))
+        svg.append('<rect x="{:.1f}" y="{}" width="{:.1f}" height="{}" fill="transparent"/>'.format(
+            X(i) - slot / 2, pad_t, slot, plot_h))
+        svg.append('</g>')
 
     nom = [(X(i), Y(p["cum_nominal"])) for i, p in enumerate(pts)]
     disc = [(X(i), Y(p["cum_discounted"])) for i, p in enumerate(pts)]
@@ -263,17 +285,11 @@ def discount_trend_chart(data, w=680, h=300, title=""):
     disc_s = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in disc)
     svg.append('<polyline points="{}" fill="none" stroke="var(--brand)" stroke-width="2.5"/>'.format(nom_s))
     svg.append('<polyline points="{}" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-dasharray="6 4"/>'.format(disc_s))
-    # 终点数值标注：两条线终点接近时上下错开，避免重叠
-    if nom and disc:
-        nx, ny = nom[-1]
-        dx, dy = disc[-1]
-        gap = abs(ny - dy)
-        n_off = -9 if gap < 22 else -8
-        d_off = 16 if gap < 22 else 18
-        svg.append('<text x="{:.1f}" y="{:.1f}" font-size="11" font-weight="600" fill="var(--brand)" text-anchor="end">名义 {}</text>'
-                   .format(nx - 4, ny + n_off, _fmt(data["total_nominal"])))
-        svg.append('<text x="{:.1f}" y="{:.1f}" font-size="11" font-weight="600" fill="var(--green)" text-anchor="end">折现 {}</text>'
-                   .format(dx - 4, dy + d_off, _fmt(data["total_discounted"])))
+    # 数值标注放到图内左上角（图例下方），避免两条线终点接近时标签重叠
+    svg.append('<text x="{}" y="32" font-size="11" font-weight="600" fill="var(--brand)">名义 {}</text>'.format(
+        pad_l + 226, _fmt(data["total_nominal"])))
+    svg.append('<text x="{}" y="32" font-size="11" font-weight="600" fill="var(--green)">折现 {}</text>'.format(
+        pad_l + 330, _fmt(data["total_discounted"])))
     # X 轴标签：最多 8 个，避免拥挤
     step = max(1, (len(pts) + 7) // 8)
     for i, p in enumerate(pts):

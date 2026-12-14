@@ -237,6 +237,42 @@ table.sortable th.sorted-desc::after{content:" ↓";color:var(--brand)}
 .progress{height:7px;background:var(--fill-2);border-radius:6px;overflow:hidden;margin-bottom:3px;min-width:64px}
 .progress>span{display:block;height:100%;background:var(--brand);border-radius:6px}
 
+/* ---------- 总览头部：主指标 + 侧指标 ---------- */
+.overview-head{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin-bottom:18px}
+.metric-main{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:20px 24px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:4px;
+  position:relative;overflow:hidden;
+}
+.metric-main::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--brand)}
+.metric-side{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric-side>div{
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;
+  display:flex;flex-direction:column;gap:3px;box-shadow:var(--shadow-sm);
+}
+.metric-side span{font-size:12px;color:var(--muted)}
+.metric-side b{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ---------- 关联明细面板 ---------- */
+.drill-panel{
+  background:var(--panel);border:1px solid var(--brand);border-radius:var(--radius);
+  padding:18px 20px;margin-bottom:18px;box-shadow:0 4px 18px rgba(0,122,255,.12);
+  animation:fade .22s ease;
+}
+.drill-panel[hidden]{display:none}
+.drill-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.drill-kicker{font-size:11px;color:var(--brand);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.drill-head h2{font-size:19px;margin:2px 0 4px}
+.drill-panel .stat-strip{margin-top:0;margin-bottom:12px}
+.drill-panel table{font-size:14px}
+.drill-panel th,.drill-panel td{padding:8px 10px}
+.drill-foot{margin-top:10px;text-align:right}
+.drillable{cursor:pointer}
+.drillable:hover rect:not([fill="transparent"]){opacity:.78}
+.drill-row{cursor:pointer}
+.drill-row:hover td{background:var(--fill)}
+.cell-link{color:var(--brand)}
+
 /* ---------- 核心指标条（本金优先） ---------- */
 .metrics{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;margin-bottom:18px}
 .metric{
@@ -397,6 +433,14 @@ textarea{min-height:84px;resize:vertical;line-height:1.5}
   .content{padding:14px 16px 76px}
   .today{display:none}
   .user-chip{display:none}
+  .overview-head{grid-template-columns:1fr;gap:10px;margin-bottom:14px}
+  .metric-main{padding:16px 18px}
+  .metric-value{font-size:clamp(24px,7vw,28px)}
+  .metric-side{gap:8px}
+  .metric-side>div{padding:10px 12px}
+  .metric-side b{font-size:15px}
+  .drill-panel{padding:14px}
+  .drill-head h2{font-size:17px}
   .metrics{grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
   .metric{padding:12px 14px}
   .metric-lead{grid-column:1/-1}

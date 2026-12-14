@@ -125,23 +125,45 @@ def dashboard():
     for a in accounts:
         discount_by_account[a["account"]] = calc.discount_trend(rows, discount_rate, account=a["account"])
 
-    pie = charts.pie_chart([(a["account"], a["total"]) for a in accounts], "账户资产占比")
+    pie = charts.pie_chart([(a["account"], a["total"]) for a in accounts], "账户资产占比",
+                           drill_field="account")
     tier_bar = charts.bar_chart(
         [(n, summary["tiers"][n]["total"]) for n in calc.TIER_ORDER if summary["tiers"][n]["count"]],
-        "到期分档资金", color="#3b82f6")
+        "到期分档资金", color="#3b82f6", drill_field="tier")
     product_bar = charts.bar_chart(
-        [(p["name"], p["total"]) for p in products], "资产结构（按产品）", color="#8b5cf6")
+        [(p["name"], p["total"]) for p in products], "资产结构（按产品）", color="#8b5cf6",
+        drill_field="product")
     # 各账户本金条形图（务实：用户关注本金）
     principal_bar = charts.bar_chart(
-        [(a["account"], a["principal"]) for a in accounts], "各账户本金", color="#3b82f6")
+        [(a["account"], a["principal"]) for a in accounts], "各账户本金", color="#3b82f6",
+        drill_field="account")
     # 账户统计独有模块并入：各账户到期利息
     interest_bar = charts.bar_chart(
-        [(a["account"], a["interest"]) for a in accounts], "各账户到期利息", color="#10b981")
+        [(a["account"], a["interest"]) for a in accounts], "各账户到期利息", color="#10b981",
+        drill_field="account")
     # 各账户平均利率（含总平均，用柱状图展示）
     rate_items = [(a, r) for a, r in avg_rates["by_account"].items()]
     rate_items.append(("总平均", avg_rates["overall"]))
     rate_bar = charts.bar_chart(rate_items, "各账户平均利率",
-                                value_fmt=lambda v: "{:.2f}%".format(v), color="#f59e0b")
+                                value_fmt=lambda v: "{:.2f}%".format(v), color="#f59e0b",
+                                drill_field="account")
+
+    # 明细数据：前端下钻关联用（账户/产品/档位/月份 → 构成它的存款）
+    drill_rows = []
+    for d in summary["rows"]:
+        drill_rows.append({
+            "id": d.get("id"),
+            "account": d.get("account") or "",
+            "product": d.get("product") or "",
+            "principal": round(float(d.get("principal") or 0), 2),
+            "interest": round(float(d.get("interest") or 0), 2),
+            "total": round(float(d.get("total") or 0), 2),
+            "maturity_date": d.get("maturity_date") or "",
+            "month": (str(d.get("maturity_date") or ""))[:7],
+            "tier": d.get("tier") or "未知",
+            "remaining": d.get("remaining"),
+            "rate": calc.deposit_rate(d),
+        })
     forecast_svg = charts.forecast_chart(forecast)
     discount_svg = charts.discount_trend_chart(discount_all, title="总资产")
     discount_svgs = {"总资产": discount_svg}
@@ -164,7 +186,7 @@ def dashboard():
                            due30_amt=due30_amt, due30_cnt=due30_cnt,
                            due90_amt=due90_amt, due90_cnt=due90_cnt,
                            projected_income=projected_income, risk=risk,
-                           avg_rates=avg_rates)
+                           avg_rates=avg_rates, drill_rows=drill_rows)
 
 
 @bp.route("/accounts")
