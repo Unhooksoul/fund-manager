@@ -136,6 +136,49 @@ def logout():
     return redirect(url_for("auth.login"))
 
 
+def username_ok(name):
+    """用户名：3-20 位，字母/数字/下划线/点/连字符，字母或数字开头。"""
+    if not (3 <= len(name) <= 20):
+        return False, "用户名需 3-20 位"
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", name):
+        return False, "用户名仅支持字母、数字、下划线、点、连字符，且以字母或数字开头"
+    return True, ""
+
+
+@bp.route("/change-username", methods=["POST"])
+def change_username():
+    if not session.get("user_id"):
+        return redirect(url_for("auth.login"))
+    new = request.form.get("new_username", "").strip()
+    confirm = request.form.get("confirm_username", "").strip()
+    password = request.form.get("password", "")
+    ok, msg = username_ok(new)
+    if not ok:
+        flash(msg, "error")
+    elif new != confirm:
+        flash("两次输入的新用户名不一致", "error")
+    else:
+        conn = db.connect(current_db_path())
+        try:
+            user = conn.execute("SELECT * FROM users WHERE id=?", (session["user_id"],)).fetchone()
+            if not user or not check_password_hash(user["password_hash"], password):
+                flash("密码不正确，无法修改用户名", "error")
+            elif new == user["username"]:
+                flash("新用户名与原用户名相同", "error")
+            elif conn.execute("SELECT 1 FROM users WHERE username=? AND id<>?",
+                              (new, user["id"])).fetchone():
+                flash("该用户名已被占用", "error")
+            else:
+                conn.execute("UPDATE users SET username=? WHERE id=?", (new, user["id"]))
+                conn.commit()
+                session["username"] = new
+                db.log_op(conn, new, "修改用户名", "原用户名 " + (user["username"] or ""))
+                flash("用户名已修改为 " + new, "ok")
+        finally:
+            conn.close()
+    return redirect(url_for("main.settings"))
+
+
 @bp.route("/change-password", methods=["POST"])
 def change_password():
     if not session.get("user_id"):

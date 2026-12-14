@@ -31,11 +31,21 @@ def _post_json(url, payload, timeout=10):
     return r.text[:200]
 
 
-def send_dingtalk(cfg, text):
+def send_dingtalk(cfg, text, markdown=None):
+    """钉钉推送：优先用 markdown 卡片格式，兼容旧配置的纯文本。"""
     webhook = (cfg.get("webhook") or "").strip()
     if not webhook:
         raise RuntimeError("未填写 Webhook 地址")
-    payload = {"msgtype": "text", "text": {"content": text}}
+    if markdown:
+        payload = {
+            "msgtype": "markdown",
+            "markdown": {
+                "title": "资金管理 · 到期提醒",
+                "text": markdown,
+            },
+        }
+    else:
+        payload = {"msgtype": "text", "text": {"content": text}}
     secret = (cfg.get("secret") or "").strip()
     if secret:
         import time, hmac, hashlib, base64, urllib.parse
@@ -108,8 +118,11 @@ SENDERS = {
 }
 
 
-def dispatch(conn, text, subject="资金管理提醒", only=None):
-    """向所有已启用渠道推送，返回 [(channel, status, detail)]。"""
+def dispatch(conn, text, subject="资金管理提醒", only=None, markdown=None):
+    """向所有已启用渠道推送，返回 [(channel, status, detail)]。
+
+    markdown: 钉钉专用的富文本正文；其他渠道仍用 text 纯文本。
+    """
     from . import db
     cfg = channels_config(conn)
     results = []
@@ -119,7 +132,12 @@ def dispatch(conn, text, subject="资金管理提醒", only=None):
         if not isinstance(conf, dict) or not conf.get("enabled"):
             continue
         try:
-            detail = SENDERS[name](conf, text) if name != "email" else send_email(conf, text, subject)
+            if name == "email":
+                detail = send_email(conf, text, subject)
+            elif name == "dingtalk":
+                detail = send_dingtalk(conf, text, markdown=markdown)
+            else:
+                detail = SENDERS[name](conf, text)
             status = "成功"
             db.log_notify(conn, None, name, "推送", text, status)
         except Exception as exc:
@@ -131,7 +149,7 @@ def dispatch(conn, text, subject="资金管理提醒", only=None):
 
 
 def build_reminder_text(items):
-    """items: list of (deposit_dict, days_text)"""
+    """items: list of (deposit_dict, days_text) —— 纯文本（邮件/微信/飞书/TG）。"""
     if not items:
         return None
     lines = ["【资金管理】到期提醒", ""]
@@ -147,4 +165,73 @@ def build_reminder_text(items):
             float(d.get("total") or 0)))
     lines.append("")
     lines.append("请及时关注续存或支取。")
+    return "\n".join(lines)
+
+
+def build_reminder_markdown(items, today=None):
+    """钉钉 markdown 卡片：按紧急度分组、金额汇总、层次清晰。
+
+    items: list of (deposit_dict, days_text)
+    """
+    if not items:
+        return None
+    from datetime import date
+    today = today or date.today()
+    total_principal = sum(float(d.get("principal") or 0) for d, _ in items)
+    total_amount = sum(float(d.get("total") or 0) for d, _ in items)
+
+    def remain(d):
+        raw = d.get("_remaining")
+        if raw is not None:
+            try:
+                return int(raw)
+            except (ValueError, TypeError):
+                pass
+        md = str(d.get("maturity_date") or "")[:10]
+        try:
+            y, m, dd = [int(x) for x in md.split("-")]
+            return (date(y, m, dd) - today).days
+        except (ValueError, TypeError):
+            return 9999
+
+    groups = [("已逾期", "🔴", []), ("今天到期", "🟠", []),
+              ("7 天内", "🟡", []), ("30 天内", "🟢", [])]
+    for d, label in items:
+        r = remain(d)
+        if r < 0:
+            bucket, icon = groups[0][0], groups[0][1]
+        elif r == 0:
+            bucket, icon = groups[1][0], groups[1][1]
+        elif r <= 7:
+            bucket, icon = groups[2][0], groups[2][1]
+        else:
+            bucket, icon = groups[3][0], groups[3][1]
+        for g in groups:
+            if g[0] == bucket:
+                g[2].append((d, label, r))
+                break
+
+    lines = [
+        "### 💰 资金管理 · 存款到期提醒",
+        "",
+        "> **{}** 检查　共 **{}** 笔需关注".format(today.isoformat(), len(items)),
+        "> 待到手本息合计 **¥{:,.2f}**（本金 ¥{:,.2f}）".format(total_amount, total_principal),
+        "",
+    ]
+    for name, icon, rows in groups:
+        if not rows:
+            continue
+        lines.append("#### {} {}（{} 笔）".format(icon, name, len(rows)))
+        for d, label, r in rows:
+            product = (d.get("product") or "").strip()
+            if len(product) > 18:
+                product = product[:17] + "…"
+            lines.append("- **{}** · {}".format(d.get("account") or "账户", product or "—"))
+            lines.append("  - 到期 {} ｜ {}".format(d.get("maturity_date") or "-", label))
+            lines.append("  - 本息 **¥{:,.2f}**（本金 ¥{:,.2f} · 利息 ¥{:,.2f}）".format(
+                float(d.get("total") or 0), float(d.get("principal") or 0),
+                float(d.get("interest") or 0)))
+        lines.append("")
+    lines.append("---")
+    lines.append("请及时关注续存或支取，避免资金闲置。")
     return "\n".join(lines)

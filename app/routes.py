@@ -94,7 +94,7 @@ def _int(value, default=0):
         return default
 
 
-# ---------- 仪表盘 ----------
+# ---------- 仪表盘（概览 + 账户统计已合并） ----------
 @bp.route("/")
 @login_required
 def dashboard():
@@ -112,6 +112,18 @@ def dashboard():
     due90_amt, due90_cnt = calc.due_within(rows, 90)
     projected_income = calc.projected_annual_income(rows)
     risk = calc.risk_profile(rows)
+    # 平均利率（算术平均）：各账户 + 总平均，替代原「加权平均利率」
+    avg_rates = calc.average_rates(rows)
+
+    # 本金折现趋势：提供「总资产 + 各账户」多视角，前端切换
+    try:
+        discount_rate = float(db.get_setting(conn, "discount_rate", "3.0") or 3.0)
+    except (ValueError, TypeError):
+        discount_rate = 3.0
+    discount_all = calc.discount_trend(rows, discount_rate)
+    discount_by_account = {}
+    for a in accounts:
+        discount_by_account[a["account"]] = calc.discount_trend(rows, discount_rate, account=a["account"])
 
     pie = charts.pie_chart([(a["account"], a["total"]) for a in accounts], "账户资产占比")
     tier_bar = charts.bar_chart(
@@ -119,16 +131,47 @@ def dashboard():
         "到期分档资金", color="#3b82f6")
     product_bar = charts.bar_chart(
         [(p["name"], p["total"]) for p in products], "资产结构（按产品）", color="#8b5cf6")
+    # 各账户本金条形图（务实：用户关注本金）
+    principal_bar = charts.bar_chart(
+        [(a["account"], a["principal"]) for a in accounts], "各账户本金", color="#3b82f6")
+    # 账户统计独有模块并入：各账户到期利息
+    interest_bar = charts.bar_chart(
+        [(a["account"], a["interest"]) for a in accounts], "各账户到期利息", color="#10b981")
+    # 各账户平均利率（含总平均，用柱状图展示）
+    rate_items = [(a, r) for a, r in avg_rates["by_account"].items()]
+    rate_items.append(("总平均", avg_rates["overall"]))
+    rate_bar = charts.bar_chart(rate_items, "各账户平均利率",
+                                value_fmt=lambda v: "{:.2f}%".format(v), color="#f59e0b")
     forecast_svg = charts.forecast_chart(forecast)
+    discount_svg = charts.discount_trend_chart(discount_all, title="总资产")
+    discount_svgs = {"总资产": discount_svg}
+    # 前端视角数据：__all__ = 总资产，其余按账户名
+    discount_views = {"__all__": discount_all}
+    for name, d in discount_by_account.items():
+        discount_svgs[name] = charts.discount_trend_chart(d, title=name)
+        discount_views[name] = d
     growth_svg = charts.growth_projection_chart(
-        summary["total_assets"], summary["weighted_rate"], years=5)
+        summary["total_assets"], avg_rates["overall"], years=5)
     return render_template("dashboard.html", summary=summary, accounts=accounts,
                            products=products, expiring=expiring, forecast=forecast,
                            pie=pie, tier_bar=tier_bar, product_bar=product_bar,
+                           principal_bar=principal_bar, interest_bar=interest_bar,
+                           rate_bar=rate_bar,
                            forecast_svg=forecast_svg, growth_svg=growth_svg,
+                           discount_all=discount_all, discount_by_account=discount_by_account,
+                           discount_svg=discount_svg, discount_svgs=discount_svgs,
+                           discount_views=discount_views, discount_rate=discount_rate,
                            due30_amt=due30_amt, due30_cnt=due30_cnt,
                            due90_amt=due90_amt, due90_cnt=due90_cnt,
-                           projected_income=projected_income, risk=risk)
+                           projected_income=projected_income, risk=risk,
+                           avg_rates=avg_rates)
+
+
+@bp.route("/accounts")
+@login_required
+def accounts():
+    """账户统计已并入概览：旧地址重定向，避免书签失效。"""
+    return redirect(url_for("main.dashboard"))
 
 
 # ---------- 存款管理 ----------
@@ -513,28 +556,6 @@ def history_clear():
     return redirect(url_for("main.history"))
 
 
-# ---------- 账户分类 ----------
-@bp.route("/accounts")
-@login_required
-def accounts():
-    conn = get_conn()
-    rows = conn.execute("SELECT * FROM deposits").fetchall()
-    groups = calc.by_account(rows)
-    products = calc.by_product(rows)
-    summary = calc.summarize(rows)
-    risk = calc.risk_profile(rows)
-    projected_income = calc.projected_annual_income(rows)
-    pie = charts.pie_chart([(g["account"], g["total"]) for g in groups], "账户资产占比")
-    bar = charts.bar_chart([(g["account"], g["total"]) for g in groups], "各账户资产总额")
-    interest_bar = charts.bar_chart([(g["account"], g["interest"]) for g in groups],
-                                    "各账户到期利息", color="#10b981")
-    product_pie = charts.pie_chart([(p["name"], p["total"]) for p in products], "资产结构")
-    return render_template("accounts.html", groups=groups, pie=pie, bar=bar,
-                           interest_bar=interest_bar, products=products,
-                           product_pie=product_pie, summary=summary,
-                           risk=risk, projected_income=projected_income)
-
-
 # ---------- 保单（独立模块，完整增删改） ----------
 @bp.route("/insurance")
 @login_required
@@ -626,6 +647,14 @@ def settings():
         db.set_setting(conn, "accounts_preset", f.get("accounts_preset", "").strip())
         db.set_setting(conn, "login_max_fail", f.get("login_max_fail", "5").strip() or "5")
         db.set_setting(conn, "session_timeout_min", f.get("session_timeout_min", "120").strip() or "120")
+        # 折现率：限定 0-100，非法值回退默认 3.0
+        try:
+            dr = float(f.get("discount_rate", "3.0").strip() or 3.0)
+            if not (0 <= dr <= 100):
+                dr = 3.0
+        except (ValueError, TypeError):
+            dr = 3.0
+        db.set_setting(conn, "discount_rate", "{:g}".format(dr))
         # 自定义 LOGO 上传
         logo = request.files.get("logo_file")
         if logo and logo.filename:
@@ -681,6 +710,7 @@ def settings():
         accounts_preset=db.get_setting(conn, "accounts_preset", ""),
         login_max_fail=db.get_setting(conn, "login_max_fail", "5"),
         session_timeout_min=db.get_setting(conn, "session_timeout_min", "120"),
+        discount_rate=db.get_setting(conn, "discount_rate", "3.0"),
         has_logo=bool(db.get_setting(conn, "custom_logo", "")),
         logs=logs, op_logs=op_logs, users=users)
 
@@ -689,9 +719,15 @@ def settings():
 @login_required
 def notify_test():
     conn = get_conn()
+    from datetime import date
     text = "【资金管理】测试消息\n这是一条来自资金管理应用的测试通知，收到即表示配置成功。"
+    test_md = ("### ✅ 资金管理 · 通知测试\n\n"
+               "> 收到这条消息，说明钉钉推送配置成功。\n\n"
+               "---\n"
+               "测试时间：{}".format(date.today().isoformat()))
     results = notifier.dispatch(conn, text, "资金管理-测试消息",
-                                only=request.form.get("channel") or None)
+                                only=request.form.get("channel") or None,
+                                markdown=test_md)
     if not results:
         flash("没有已启用的通知渠道，请先在设置中启用", "error")
     else:
@@ -750,7 +786,9 @@ def import_page():
             return redirect(url_for("main.import_page"))
         try:
             from openpyxl import load_workbook
-            wb = load_workbook(file.stream, data_only=True)
+            # 流式读取，避免整本工作簿载入内存；read_only 下需 data_only 取公式计算值
+            wb = load_workbook(file.stream, data_only=True, read_only=True)
+            MAX_ROWS = 10000  # 单个工作表最多解析行数，防止恶意/超大文件耗尽内存
             mode = request.form.get("mode", "replace")
             conn = get_conn()
             if mode == "replace":
@@ -759,29 +797,32 @@ def import_page():
             for ws in wb.worksheets:
                 if ws.title in ("保险列表合集", "坏账P2P"):
                     continue
-                rows = list(ws.iter_rows(values_only=True))
-                header_idx, headers = None, None
-                for i, row in enumerate(rows[:6]):
-                    cells = [str(c).strip() if c is not None else "" for c in row]
-                    if "到期日" in cells and "本金" in cells:
-                        header_idx, headers = i, cells
-                        break
-                if header_idx is None:
-                    continue
+                # 逐行迭代，不落地整张表；每行是 tuple
+                header_idx, headers, header_row_idx = None, None, 0
                 idx = {}
-                for j, name in enumerate(headers):
-                    if name and name not in idx:
-                        idx[name] = j
-                first_col = idx.get("行", idx.get("账户", 0))
-
+                first_col = 0
                 def val(row, *names):
                     for n in names:
                         j = idx.get(n)
                         if j is not None and j < len(row) and row[j] is not None:
                             return row[j]
                     return None
-
-                for row in rows[header_idx + 1:]:
+                scanned = 0
+                for i, row in enumerate(ws.iter_rows(values_only=True)):
+                    scanned += 1
+                    if scanned > MAX_ROWS:
+                        break
+                    if header_idx is None:
+                        if i >= 6:  # 表头只在前 6 行找
+                            break
+                        cells = [str(c).strip() if c is not None else "" for c in row]
+                        if "到期日" in cells and "本金" in cells:
+                            header_idx, headers = i, cells
+                            for j, nm in enumerate(headers):
+                                if nm and nm not in idx:
+                                    idx[nm] = j
+                            first_col = idx.get("行", idx.get("账户", 0))
+                        continue
                     label_first = str(row[first_col]).strip() if first_col < len(row) and row[first_col] else ""
                     if label_first in ("小计", "平均到期日", "Time") or "到期日" in label_first:
                         break
@@ -807,10 +848,13 @@ def import_page():
                          total, str(maturity or ""), str(val(row, "备注") or "")),
                     )
                     count += 1
+            wb.close()
             conn.commit()
             db.log_op(conn, session.get("username"), "导入Excel", "{} 条".format(count))
-            flash("导入完成，共 {} 条存款记录".format(count), "ok")
+            flash("导入完成，共 {} 条存款记录（单表上限 {} 行）".format(count, MAX_ROWS), "ok")
         except Exception as exc:
+            conn = get_conn()
+            conn.rollback()
             flash("导入失败：" + str(exc)[:300], "error")
         return redirect(url_for("main.deposits"))
     return render_template("import.html")

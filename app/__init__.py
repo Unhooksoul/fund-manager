@@ -24,6 +24,19 @@ def create_app():
 
     notifier.init(app)
 
+    # 静态资源版本戳：文件内容变了 URL 就变，避免更新镜像后浏览器用旧缓存
+    static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+    def _static_ver(name):
+        try:
+            return str(int(os.path.getmtime(os.path.join(static_dir, name))))
+        except OSError:
+            return "1"
+    ctx_globals = {
+        "css_ver": _static_ver("style.css"),
+        "js_ver": _static_ver("app.js"),
+    }
+    app.jinja_env.globals.update(ctx_globals)
+
     from . import auth, routes
     app.register_blueprint(auth.bp)
     app.register_blueprint(routes.bp)

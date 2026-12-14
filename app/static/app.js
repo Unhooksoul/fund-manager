@@ -64,8 +64,8 @@
   });
   if (overlay) overlay.addEventListener('click', closeMenu);
 
-  /* ---------- 分段控件（Segmented Control） ---------- */
-  document.querySelectorAll('.segmented').forEach(function (seg) {
+  /* ---------- 分段控件（Segmented Control / Tabs） ---------- */
+  document.querySelectorAll('.segmented, .tabs').forEach(function (seg) {
     var buttons = seg.querySelectorAll('button[data-target]');
     var group = seg.getAttribute('data-group');
     buttons.forEach(function (btn) {
@@ -89,7 +89,21 @@
     var tbody = table.querySelector('tbody');
     var allRows = Array.prototype.slice.call(tbody.querySelectorAll('tr'))
       .filter(function (r) { return !r.classList.contains('empty-row'); });
-    var pageSize = window.innerWidth <= 760 ? 6 : 12;
+    // 每页条数：默认 100，用户选择后存本地
+    var pageSizeSel = document.getElementById('pageSizeSel');
+    var savedSize = null;
+    try { savedSize = localStorage.getItem('fund_page_size'); } catch (e) { savedSize = null; }
+    if (savedSize && pageSizeSel) {
+      var opt = pageSizeSel.querySelector('option[value="' + savedSize + '"]');
+      if (opt) pageSizeSel.value = savedSize;
+    }
+    var pageSize = parseInt((pageSizeSel && pageSizeSel.value) || '100', 10) || 100;
+    if (pageSizeSel) pageSizeSel.addEventListener('change', function () {
+      pageSize = parseInt(this.value, 10) || 100;
+      try { localStorage.setItem('fund_page_size', String(pageSize)); } catch (e) {}
+      currentPage = 1;
+      updatePaging();
+    });
     var currentPage = 1;
     var filtered = allRows.slice();
     var accountSel = document.getElementById('accountFilter');
@@ -213,6 +227,91 @@
 
     applyFilters();
   }
+
+  /* ---------- 本金折现趋势：账户视角切换 ---------- */
+  var discountSel = document.getElementById('discountAccount');
+  var discountBox = document.getElementById('discountChartBox');
+  var discountStat = document.querySelector('#pane-discount .stat-strip');
+  var discountHint = document.getElementById('discountHint');
+  if (discountSel && discountBox) {
+    var views = {};
+    var dataEl = document.getElementById('discountData');
+    if (dataEl) { try { views = JSON.parse(dataEl.textContent); } catch (e) { views = {}; } }
+    var templates = document.querySelectorAll('#discountViews template[data-view]');
+    function renderDiscount(key) {
+      var tpl = null;
+      templates.forEach(function (t) { if (t.getAttribute('data-view') === key) tpl = t; });
+      if (tpl) discountBox.innerHTML = tpl.innerHTML;
+      var v = views[key] || views['__all__'];
+      if (!v || !discountStat) return;
+      var cells = discountStat.querySelectorAll('b');
+      if (cells.length >= 3) {
+        var fmt = function (n) { return Number(n || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); };
+        cells[0].textContent = '¥' + fmt(v.total_nominal);
+        cells[1].textContent = '¥' + fmt(v.total_discounted);
+        cells[2].textContent = '¥' + fmt(v.loss);
+      }
+      if (discountHint) {
+        discountHint.textContent = key === '__all__'
+          ? '折现价值 = 各笔本金 ÷ (1+折现率)^(剩余天数/365)。折损越大，说明资金回笼越靠后；已到期本金按面值计入。'
+          : '当前视角：' + key + '。折现价值 = 各笔本金 ÷ (1+折现率)^(剩余天数/365)；已到期本金按面值计入。';
+      }
+    }
+    discountSel.addEventListener('change', function () { renderDiscount(this.value); });
+    renderDiscount(discountSel.value || '__all__');
+  }
+
+  /* ---------- 图表点击放大（所有页面通用） ---------- */
+  (function () {
+    var box = document.getElementById('chartLightbox');
+    if (!box) return;
+    var titleEl = document.getElementById('lightboxTitle');
+    var chartEl = document.getElementById('lightboxChart');
+    var lastFocus = null;
+    function openChart(svg) {
+      if (!svg || !titleEl || !chartEl) return;
+      lastFocus = document.activeElement;
+      var title = '图表详情';
+      var host = svg.closest('.panel, .chart-panel, .chart-box');
+      if (host) {
+        var h = host.querySelector('h2');
+        if (!h && host.parentElement) h = host.parentElement.querySelector('h2');
+        if (h && h.textContent.trim()) title = h.textContent.trim();
+      }
+      titleEl.textContent = title;
+      chartEl.innerHTML = '';
+      var clone = svg.cloneNode(true);
+      clone.removeAttribute('width'); clone.removeAttribute('height');
+      clone.style.width = '100%'; clone.style.height = 'auto';
+      chartEl.appendChild(clone);
+      box.hidden = false;
+      document.body.style.overflow = 'hidden';
+      var btn = box.querySelector('.lightbox-close');
+      if (btn) btn.focus();
+    }
+    function closeChart() {
+      if (!box || box.hidden) return;
+      box.hidden = true;
+      chartEl.innerHTML = '';
+      document.body.style.overflow = '';
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    // 事件委托：点击面板/图表盒内的 SVG 即放大
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('#chartLightbox')) return;
+      var svg = e.target.closest('svg');
+      if (!svg) return;
+      if (!svg.closest('.panel, .chart-box')) return;
+      if (svg.closest('.logo, .brand')) return;
+      openChart(svg);
+    });
+    box.addEventListener('click', function (e) {
+      if (e.target.hasAttribute('data-close')) closeChart();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeChart();
+    });
+  })();
 
   /* ---------- 上传文件名显示 ---------- */
   var fileInput = document.getElementById('fileInput');

@@ -104,7 +104,7 @@ def bar_chart(items, title="", w=640, h=260, value_fmt=None, color="#3b82f6"):
                        x, y, bw, bh, color if not isinstance(color, list) else color[i % len(color)],
                        escape(str(label)), (value_fmt or _fmt)(value)))
         svg.append('<text x="{:.1f}" y="{:.1f}" font-size="10" fill="var(--ink)" text-anchor="middle">{}</text>'
-                   .format(x + bw / 2, y - 4, _fmt(value)))
+                   .format(x + bw / 2, y - 4, (value_fmt or _fmt)(value)))
         lb = str(label)
         if len(lb) > 7:
             lb = lb[:6] + "…"
@@ -208,6 +208,86 @@ def forecast_chart(points, w=680, h=280):
                .format(pad_l, pad_l + 14))
     svg.append('<line x1="{}" y1="13" x2="{}" y2="13" stroke="#f59e0b" stroke-width="2.5"/><text x="{}" y="17" font-size="10" fill="var(--muted)">累计到账</text>'
                .format(pad_l + 90, pad_l + 108, pad_l + 112))
+    svg.append("</svg>")
+    return "".join(svg)
+
+
+def discount_trend_chart(data, w=680, h=300, title=""):
+    """本金折现趋势图。
+
+    data: calc.discount_trend 返回值。
+    柱=当月到期本金（浅），实线=累计名义本金，虚线=累计折现本金，
+    两线之间填充=时间折损。全部内联 SVG，离线可用。
+    """
+    if not data or not data.get("points"):
+        return _empty(title or "本金折现趋势", w, h)
+    pts = data["points"]
+    pad_l, pad_r, pad_t, pad_b = 58, 16, 42, 40
+    plot_w, plot_h = w - pad_l - pad_r, h - pad_t - pad_b
+    max_v = max(max(p["cum_nominal"] for p in pts), 1)
+    svg = [_svg_open(w, h)]
+
+    def X(i):
+        return pad_l + (plot_w * i / max(len(pts) - 1, 1))
+
+    def Y(v):
+        return pad_t + plot_h - plot_h * v / max_v
+
+    # 横向网格
+    for i in range(5):
+        yy = pad_t + plot_h * i / 4
+        val = max_v * (1 - i / 4)
+        svg.append('<line x1="{}" y1="{:.1f}" x2="{}" y2="{:.1f}" stroke="var(--line)"/>'.format(pad_l, yy, w - pad_r, yy))
+        svg.append('<text x="{}" y="{:.1f}" font-size="10" fill="var(--muted-2)" text-anchor="end">{}</text>'
+                   .format(pad_l - 6, yy + 3, _fmt(val)))
+
+    # 当月本金柱
+    max_bar = max((p["nominal"] for p in pts), default=0) or 1
+    slot = plot_w / max(len(pts), 1)
+    bw = min(slot * 0.5, 18)
+    for i, p in enumerate(pts):
+        if p["nominal"] <= 0:
+            continue
+        bh = (plot_h * 0.32) * p["nominal"] / max_bar
+        svg.append('<rect x="{:.1f}" y="{:.1f}" width="{:.1f}" height="{:.1f}" rx="2" fill="var(--fill-2)">'
+                   '<title>{} 到期本金 {}</title></rect>'.format(
+                       X(i) - bw / 2, pad_t + plot_h - bh, bw, bh, p["month"], _fmt(p["nominal"])))
+
+    nom = [(X(i), Y(p["cum_nominal"])) for i, p in enumerate(pts)]
+    disc = [(X(i), Y(p["cum_discounted"])) for i, p in enumerate(pts)]
+    # 折损填充（名义线与折现线之间）
+    area_pts = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in nom)
+    area_pts += " " + " ".join("{:.1f} {:.1f}".format(x, y) for x, y in reversed(disc))
+    svg.append('<polygon points="{}" fill="var(--amber)" opacity="0.12"/>'.format(area_pts))
+    nom_s = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in nom)
+    disc_s = " ".join("{:.1f} {:.1f}".format(x, y) for x, y in disc)
+    svg.append('<polyline points="{}" fill="none" stroke="var(--brand)" stroke-width="2.5"/>'.format(nom_s))
+    svg.append('<polyline points="{}" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-dasharray="6 4"/>'.format(disc_s))
+    # 终点数值标注：两条线终点接近时上下错开，避免重叠
+    if nom and disc:
+        nx, ny = nom[-1]
+        dx, dy = disc[-1]
+        gap = abs(ny - dy)
+        n_off = -9 if gap < 22 else -8
+        d_off = 16 if gap < 22 else 18
+        svg.append('<text x="{:.1f}" y="{:.1f}" font-size="11" font-weight="600" fill="var(--brand)" text-anchor="end">名义 {}</text>'
+                   .format(nx - 4, ny + n_off, _fmt(data["total_nominal"])))
+        svg.append('<text x="{:.1f}" y="{:.1f}" font-size="11" font-weight="600" fill="var(--green)" text-anchor="end">折现 {}</text>'
+                   .format(dx - 4, dy + d_off, _fmt(data["total_discounted"])))
+    # X 轴标签：最多 8 个，避免拥挤
+    step = max(1, (len(pts) + 7) // 8)
+    for i, p in enumerate(pts):
+        if i % step == 0 or i == len(pts) - 1:
+            svg.append('<text x="{:.1f}" y="{}" font-size="9" fill="var(--muted)" text-anchor="middle">{}</text>'
+                       .format(X(i), h - 18, p["month"][2:]))
+    # 图例
+    lx = pad_l
+    svg.append('<rect x="{}" y="8" width="10" height="10" rx="2" fill="var(--brand)"/><text x="{}" y="17" font-size="10" fill="var(--muted)">累计本金</text>'.format(lx, lx + 14))
+    svg.append('<line x1="{}" y1="13" x2="{}" y2="13" stroke="var(--green)" stroke-width="2.5" stroke-dasharray="6 4"/><text x="{}" y="17" font-size="10" fill="var(--muted)">折现后</text>'.format(lx + 96, lx + 128, lx + 132))
+    svg.append('<rect x="{}" y="8" width="10" height="10" rx="2" fill="var(--fill-2)"/><text x="{}" y="17" font-size="10" fill="var(--muted)">当月到期</text>'.format(lx + 212, lx + 226))
+    if title:
+        svg.append('<text x="{}" y="17" font-size="10" fill="var(--muted-2)" text-anchor="end">{}</text>'
+                   .format(w - pad_r, escape(title)))
     svg.append("</svg>")
     return "".join(svg)
 

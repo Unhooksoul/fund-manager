@@ -56,11 +56,13 @@ def run_check(app):
                     label = "今天到期"
                 else:
                     label = "还有 {} 天到期".format(rem)
+                d["_remaining"] = rem  # 供 markdown 分组使用
                 items.append((d, label))
             if not items:
                 return {"count": 0, "results": [], "future": future, "nearest": nearest}
             text = notifier.build_reminder_text(items)
-            results = notifier.dispatch(conn, text, "资金管理-存款到期提醒")
+            markdown = notifier.build_reminder_markdown(items)
+            results = notifier.dispatch(conn, text, "资金管理-存款到期提醒", markdown=markdown)
             return {"count": len(items), "results": results,
                     "future": future, "nearest": nearest}
         finally:

@@ -18,6 +18,7 @@
       <div class="field"><label>应用名称</label><input name="app_name" value="{{ app_name }}"></div>
       <div class="field"><label>提醒天数（逗号分隔）</label><input name="remind_days" value="{{ remind_days }}" placeholder="30,7,1,0,-1,-7"><div class="hint">0=当天，-1=逾期1天</div></div>
       <div class="field"><label>每日检查时间</label><input name="remind_time" type="time" value="{{ remind_time }}"></div>
+      <div class="field"><label>本金折现率（% / 年）</label><input name="discount_rate" type="number" step="0.1" min="0" max="100" value="{{ discount_rate }}"><div class="hint">用于「本金折现趋势」图，按你的资金机会成本填写</div></div>
       <div class="field"><label>汇总提醒</label><label class="switch"><input type="checkbox" name="digest_enabled" {{ 'checked' if digest }}> 开启每日到期汇总</label></div>
     </div>
   </div>
@@ -129,17 +130,28 @@
 </form>
 
 <div class="panel">
-  <h2>👤 账号安全</h2>
-  <div class="row-flex" style="margin-bottom:12px">
-    {% for u in users %}<span class="chip">👤 {{ u.username }} · 最近登录 {{ u.last_login or '从未' }}</span>{% endfor %}
+  <div class="panel-head">
+    <div><h2>账号安全</h2><p class="panel-desc">当前登录账号：{% for u in users %}<b>{{ u.username }}</b>（最近登录 {{ u.last_login or '从未' }}）{% endfor %}。用户名和密码均可自行修改，建议改掉默认值。</p></div>
   </div>
-  <form method="post" action="{{ url_for('auth.change_password') }}" class="pwd-form">
-    <div class="form-grid">
-      <div class="field"><label>原密码</label><input name="old_password" type="password" required></div>
-      <div class="field"><label>新密码（≥8位，含字母和数字）</label><input name="new_password" type="password" required></div>
-      <div class="field"><label>确认新密码</label><input name="confirm_password" type="password" required></div>
+  <div class="account-grid">
+    <div class="account-block">
+      <h3>修改用户名</h3>
+      <form method="post" action="{{ url_for('auth.change_username') }}" class="pwd-form">
+        <div class="field"><label>新用户名（3-20位，字母/数字/下划线）</label><input name="new_username" required autocomplete="off"></div>
+        <div class="field"><label>确认新用户名</label><input name="confirm_username" required autocomplete="off"></div>
+        <div class="field"><label>当前密码</label><input name="password" type="password" required></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">修改用户名</button></div>
+      </form>
     </div>
-    <div class="form-actions"><button class="btn btn-primary" type="submit">修改密码</button></div>
-  </form>
+    <div class="account-block">
+      <h3>修改密码</h3>
+      <form method="post" action="{{ url_for('auth.change_password') }}" class="pwd-form">
+        <div class="field"><label>原密码</label><input name="old_password" type="password" required></div>
+        <div class="field"><label>新密码（≥8位，含字母和数字）</label><input name="new_password" type="password" required></div>
+        <div class="field"><label>确认新密码</label><input name="confirm_password" type="password" required></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">修改密码</button></div>
+      </form>
+    </div>
+  </div>
 </div>
 {% endblock %}

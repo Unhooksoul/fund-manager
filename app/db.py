@@ -135,6 +135,8 @@ DEFAULT_SETTINGS = {
     # 安全：登录失败锁定
     "login_max_fail": "5",
     "session_timeout_min": "120",
+    # 本金折现趋势使用的年化折现率(%)，可在设置里改
+    "discount_rate": "3.0",
 }
 
 # 老库可能缺少的列，按顺序补齐

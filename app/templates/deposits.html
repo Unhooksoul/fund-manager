@@ -29,6 +29,16 @@
     <option value="">全部账户</option>
     {% for a in accounts %}<option value="{{ a.account }}">{{ a.account }}</option>{% endfor %}
   </select>
+  <label class="inline-pick">每页
+    <select id="pageSizeSel" class="filter-select">
+      <option value="20">20 条</option>
+      <option value="50">50 条</option>
+      <option value="100" selected>100 条</option>
+      <option value="200">200 条</option>
+      <option value="500">500 条</option>
+      <option value="100000">全部</option>
+    </select>
+  </label>
 </div>
 <div class="hint" style="margin:8px 0 12px">
   共 <b id="resultCount">{{ summary.count }}</b> 条记录 · 点击表头排序 · 点击行查看详情与附件

@@ -165,6 +165,99 @@ def risk_profile(rows, today=None):
             "level": level, "note": note}
 
 
+def deposit_rate(row):
+    """取一笔存款的年利率(%)。无利率字段时，用利息/本金/期限反推。"""
+    d = dict(row)
+    rate = float(d.get("rate") or 0)
+    if rate > 0:
+        return round(rate, 2)
+    p = float(d.get("principal") or 0)
+    i = float(d.get("interest") or 0)
+    days = int(d.get("term_days") or 0)
+    if p <= 0 or i <= 0:
+        return 0.0
+    if days > 0:
+        return round(i / p * 365.0 / days * 100.0, 2)
+    # 无期限时按一年估算
+    return round(i / p * 100.0, 2)
+
+
+def average_rates(rows):
+    """各账户平均利率 + 总平均利率（算术平均，只统计有利率的笔）。
+
+    返回 {'by_account': {账户: 利率}, 'overall': 总利率, 'count': 有效笔数}
+    """
+    by_acc = defaultdict(list)
+    overall = []
+    for raw in rows:
+        d = dict(raw)
+        r = deposit_rate(d)
+        if r <= 0:
+            continue
+        acc = (d.get("account") or "未分类").strip() or "未分类"
+        by_acc[acc].append(r)
+        overall.append(r)
+    return {
+        "by_account": {k: round(sum(v) / len(v), 2) for k, v in by_acc.items()},
+        "overall": round(sum(overall) / len(overall), 2) if overall else 0.0,
+        "count": len(overall),
+    }
+
+
+def discount_trend(rows, annual_rate=3.0, today=None, account=None):
+    """本金折现趋势：按到期月归集本金，并按年化折现率折算到今天。
+
+    折现：PV = FV / (1 + r/100) ** (max(days,0)/365)
+    已到期(days<=0)视为当前可得，不做折现。
+    account 为空表示总资产；否则只统计该账户。
+    返回 dict：rate, points, total_nominal, total_discounted, loss, count
+    """
+    today = today or date.today()
+    sel = [dict(r) for r in rows
+           if not account or ((dict(r).get("account") or "未分类") == account)]
+    buckets = defaultdict(lambda: {"nominal": 0.0, "discounted": 0.0, "count": 0})
+    base = 1 + (float(annual_rate) / 100.0)
+    for d in sel:
+        mat = parse_date(d.get("maturity_date"))
+        principal = float(d.get("principal") or 0)
+        if not mat or principal <= 0:
+            continue
+        days = (mat - today).days
+        pv = principal / (base ** (max(days, 0) / 365.0))
+        key = mat.strftime("%Y-%m")
+        buckets[key]["nominal"] += principal
+        buckets[key]["discounted"] += pv
+        buckets[key]["count"] += 1
+    if not buckets:
+        return {"rate": annual_rate, "points": [], "total_nominal": 0.0,
+                "total_discounted": 0.0, "loss": 0.0, "count": 0}
+    # 从本月到最远到期月，缺月补 0，保证曲线连续
+    cur = today.replace(day=1)
+    last = datetime.strptime(max(buckets), "%Y-%m").date().replace(day=1)
+    points = []
+    cum_n = cum_d = 0.0
+    guard = 0
+    while cur <= last and guard < 240:
+        key = cur.strftime("%Y-%m")
+        b = buckets.get(key, {"nominal": 0.0, "discounted": 0.0, "count": 0})
+        cum_n += b["nominal"]
+        cum_d += b["discounted"]
+        points.append({"month": key, "nominal": round(b["nominal"], 2),
+                       "discounted": round(b["discounted"], 2),
+                       "cum_nominal": round(cum_n, 2),
+                       "cum_discounted": round(cum_d, 2),
+                       "count": b["count"]})
+        # 下个月
+        cur = (cur.replace(day=28) + timedelta(days=4)).replace(day=1)
+        guard += 1
+    return {
+        "rate": annual_rate, "points": points,
+        "total_nominal": round(cum_n, 2), "total_discounted": round(cum_d, 2),
+        "loss": round(cum_n - cum_d, 2),
+        "count": sum(b["count"] for b in buckets.values()),
+    }
+
+
 TIER_ORDER = ["已到期", "30天内", "90天内", "180天内", "一年内", "一年以上", "未知"]
 
 
